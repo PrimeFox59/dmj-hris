@@ -250,7 +250,7 @@ export function App() {
 
   // SubView state for Unified Dashboard (hris, finance, performance)
   const [dashboardSubView, setDashboardSubView] = useState<'hris' | 'finance' | 'performance'>('hris');
-  const [openLeaveModalDirectly, setOpenLeaveModalDirectly] = useState<boolean>(false);
+  const [openLeaveModalDirectly, setOpenLeaveModalDirectly] = useState<string | boolean>(false);
 
   useEffect(() => {
     const unsub = rtcService.subscribe('WORK_CALENDAR_UPDATED', (packet) => {
@@ -973,9 +973,14 @@ export function App() {
   };
 
   const handleNavigateToTab = (tabId: string, projectIdFilter?: string) => {
-    if (tabId === 'approvals' && (projectIdFilter === 'new-leave' || projectIdFilter === 'new-correction')) {
+    if (tabId === 'approvals' && projectIdFilter && (
+      projectIdFilter === 'new-leave' ||
+      projectIdFilter === 'new-correction' ||
+      projectIdFilter.startsWith('new-correction') ||
+      projectIdFilter.startsWith('new-leave')
+    )) {
       setActiveTab('approvals');
-      setOpenLeaveModalDirectly(true);
+      setOpenLeaveModalDirectly(projectIdFilter);
       return;
     }
 
@@ -2069,6 +2074,7 @@ export function App() {
             onRequestRevision={handleRequestRevision}
             onSubmitNewLeaveRequest={handleSubmitNewLeaveRequest}
             initialOpenNewRequest={openLeaveModalDirectly}
+            onResetInitialOpen={() => setOpenLeaveModalDirectly(false)}
             onNavigateToTab={handleNavigateToTab}
             onUpdateEmployee={handleUpdateEmployee}
             initialSubTab={activeTab === 'leave_gantt' ? 'gantt' : 'list'}

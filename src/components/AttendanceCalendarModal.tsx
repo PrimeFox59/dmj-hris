@@ -1102,9 +1102,15 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
 
                       <button
                         onClick={() => {
+                          const suggestedScope =
+                            selectedDayItem.status === 'LUPA_PULANG'
+                              ? 'CHECK_OUT'
+                              : selectedDayItem.status === 'LUPA_MASUK'
+                              ? 'CHECK_IN'
+                              : 'BOTH';
                           onClose();
                           if (onNavigateToTab) {
-                            onNavigateToTab('approvals', 'new-correction');
+                            onNavigateToTab('approvals', `new-correction:${selectedDayItem.dateStr}:${suggestedScope}`);
                           }
                         }}
                         className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-md transition-all cursor-pointer active:scale-95"

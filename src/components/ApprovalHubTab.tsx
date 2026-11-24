@@ -66,7 +66,8 @@ interface ApprovalHubTabProps {
   onReject: (id: string, reviewerNote?: string) => void;
   onRequestRevision: (id: string, reviewerNote?: string) => void;
   onSubmitNewLeaveRequest: (item: ApprovalItem) => void;
-  initialOpenNewRequest?: boolean;
+  initialOpenNewRequest?: boolean | string;
+  onResetInitialOpen?: () => void;
   onNavigateToTab?: (tabId: string, projectId?: string) => void;
   onUpdateEmployee?: (emp: Employee) => void;
   initialSubTab?: 'list' | 'gantt';
@@ -83,6 +84,7 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
   onRequestRevision,
   onSubmitNewLeaveRequest,
   initialOpenNewRequest = false,
+  onResetInitialOpen,
   onNavigateToTab,
   onUpdateEmployee,
   initialSubTab = 'list'
@@ -253,41 +255,6 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
   };
 
   const todayWib = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
-  const [newRequestType, setNewRequestType] = useState<'LEAVE' | 'PERMIT' | 'ATTENDANCE_CORRECTION' | 'KASBON'>('LEAVE');
-  const [newLeaveType, setNewLeaveType] = useState<LeaveType>('CUTI_TAHUNAN');
-  const [newStartDate, setNewStartDate] = useState(todayWib || '2026-10-10');
-  const [newEndDate, setNewEndDate] = useState(todayWib || '2026-10-10');
-  const [newDaysCount, setNewDaysCount] = useState(1);
-  const [selectedLeaveDates, setSelectedLeaveDates] = useState<string[]>([todayWib || '2026-10-10']);
-  const [newTitle, setNewTitle] = useState('Permohonan Cuti Tahunan');
-  const [newDescription, setNewDescription] = useState('Keperluan keluarga di luar kota.');
-  const [isEarlySubmission, setIsEarlySubmission] = useState(false);
-  const [earlyReason, setEarlyReason] = useState('');
-  const [agreeUnpaidDeduction, setAgreeUnpaidDeduction] = useState(false);
-  const [offScheduleReason, setOffScheduleReason] = useState('');
-
-  // State Khusus Pengajuan Kasbon Pribadi & Potongan Gaji
-  const [kasbonAmount, setKasbonAmount] = useState<number>(1500000);
-  const [kasbonRepaymentType, setKasbonRepaymentType] = useState<KasbonRepaymentType>('CICILAN');
-  const [kasbonInstallments, setKasbonInstallments] = useState<number>(3);
-  const [kasbonBankName, setKasbonBankName] = useState<string>(currentUser?.bankAccount?.bankName || 'BCA');
-  const [kasbonAccountNumber, setKasbonAccountNumber] = useState<string>(currentUser?.bankAccount?.accountNumber || '');
-  const [kasbonAccountHolder, setKasbonAccountHolder] = useState<string>(currentUser?.bankAccount?.accountHolder || currentUser?.name || '');
-  const [kasbonReason, setKasbonReason] = useState<string>('Kebutuhan operasional / mendesak');
-
-  // State Khusus Koreksi Absensi Mandiri
-  const [correctionDate, setCorrectionDate] = useState(todayWib || '2026-10-12');
-  const [correctionScope, setCorrectionScope] = useState<'CHECK_IN' | 'CHECK_OUT' | 'BOTH'>('CHECK_IN');
-  const [targetCheckInTime, setTargetCheckInTime] = useState('08:00:00');
-  const [targetCheckOutTime, setTargetCheckOutTime] = useState('17:00:00');
-  const [targetAttendanceStatus, setTargetAttendanceStatus] = useState<'ON_TIME' | 'LATE' | 'DINAS_LUAR'>('ON_TIME');
-  const [correctionReasonPreset, setCorrectionReasonPreset] = useState('Lupa Check-In Saat Tiba di Lokasi Proyek');
-
-  // Deteksi rekam presensi aktual pada tanggal yang dipilih
-  const existingRecordForDate = React.useMemo(() => {
-    if (!attendances || !correctionDate || !currentUser?.id) return null;
-    return attendances.find(a => a.employeeId === currentUser.id && a.date === correctionDate) || null;
-  }, [attendances, correctionDate, currentUser?.id]);
 
   const getCorrectionTitle = (
     scope: 'CHECK_IN' | 'CHECK_OUT' | 'BOTH',
@@ -304,6 +271,111 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
       return `Koreksi Absen Masuk & Pulang: ${dateFormatted} (${statusLabel})`;
     }
   };
+
+  const isInitialCorrection = typeof initialOpenNewRequest === 'string' && initialOpenNewRequest.startsWith('new-correction');
+  const initialCorrectionParts = isInitialCorrection ? initialOpenNewRequest.split(':') : [];
+  const initialCorrectionDate = initialCorrectionParts[1] || todayWib || '2026-10-12';
+  const initialCorrectionScope: 'CHECK_IN' | 'CHECK_OUT' | 'BOTH' = (initialCorrectionParts[2] as any) || 'CHECK_IN';
+
+  const [newRequestType, setNewRequestType] = useState<'LEAVE' | 'PERMIT' | 'ATTENDANCE_CORRECTION' | 'KASBON'>(() => {
+    if (isInitialCorrection) return 'ATTENDANCE_CORRECTION';
+    return 'LEAVE';
+  });
+  const [newLeaveType, setNewLeaveType] = useState<LeaveType>('CUTI_TAHUNAN');
+  const [newStartDate, setNewStartDate] = useState(todayWib || '2026-10-10');
+  const [newEndDate, setNewEndDate] = useState(todayWib || '2026-10-10');
+  const [newDaysCount, setNewDaysCount] = useState(1);
+  const [selectedLeaveDates, setSelectedLeaveDates] = useState<string[]>([todayWib || '2026-10-10']);
+  const [newTitle, setNewTitle] = useState(() => {
+    if (isInitialCorrection) {
+      return getCorrectionTitle(initialCorrectionScope, initialCorrectionDate, 'ON_TIME');
+    }
+    return 'Permohonan Cuti Tahunan';
+  });
+  const [newDescription, setNewDescription] = useState(() => isInitialCorrection ? '' : 'Keperluan keluarga di luar kota.');
+  const [isEarlySubmission, setIsEarlySubmission] = useState(false);
+  const [earlyReason, setEarlyReason] = useState('');
+  const [agreeUnpaidDeduction, setAgreeUnpaidDeduction] = useState(false);
+  const [offScheduleReason, setOffScheduleReason] = useState('');
+
+  // State Khusus Pengajuan Kasbon Pribadi & Potongan Gaji
+  const [kasbonAmount, setKasbonAmount] = useState<number>(1500000);
+  const [kasbonRepaymentType, setKasbonRepaymentType] = useState<KasbonRepaymentType>('CICILAN');
+  const [kasbonInstallments, setKasbonInstallments] = useState<number>(3);
+  const [kasbonBankName, setKasbonBankName] = useState<string>(currentUser?.bankAccount?.bankName || 'BCA');
+  const [kasbonAccountNumber, setKasbonAccountNumber] = useState<string>(currentUser?.bankAccount?.accountNumber || '');
+  const [kasbonAccountHolder, setKasbonAccountHolder] = useState<string>(currentUser?.bankAccount?.accountHolder || currentUser?.name || '');
+  const [kasbonReason, setKasbonReason] = useState<string>('Kebutuhan operasional / mendesak');
+
+  // State Khusus Koreksi Absensi Mandiri
+  const [correctionDate, setCorrectionDate] = useState<string>(initialCorrectionDate);
+  const [correctionScope, setCorrectionScope] = useState<'CHECK_IN' | 'CHECK_OUT' | 'BOTH'>(initialCorrectionScope);
+  const [targetCheckInTime, setTargetCheckInTime] = useState('08:00:00');
+  const [targetCheckOutTime, setTargetCheckOutTime] = useState('17:00:00');
+  const [targetAttendanceStatus, setTargetAttendanceStatus] = useState<'ON_TIME' | 'LATE' | 'DINAS_LUAR'>('ON_TIME');
+  const [correctionReasonPreset, setCorrectionReasonPreset] = useState(() => {
+    if (initialCorrectionScope === 'CHECK_OUT') return 'Lupa Check-Out Saat Selesai Jam Kerja / Pulang';
+    if (initialCorrectionScope === 'CHECK_IN') return 'Lupa Check-In Saat Tiba di Lokasi Proyek';
+    return 'Lupa Check-In & Check-Out Seharian';
+  });
+
+  // Deteksi rekam presensi aktual pada tanggal yang dipilih
+  const existingRecordForDate = React.useMemo(() => {
+    if (!attendances || !correctionDate || !currentUser?.id) return null;
+    return attendances.find(a => a.employeeId === currentUser.id && a.date === correctionDate) || null;
+  }, [attendances, correctionDate, currentUser?.id]);
+
+  const handleCloseNewRequestModal = () => {
+    setShowNewRequestModal(false);
+    if (onResetInitialOpen) {
+      onResetInitialOpen();
+    }
+  };
+
+  // Reaktif membuka modal dan memilih jenis form (Cuti vs Koreksi Absen vs Kasbon) saat dipanggil via navigasi
+  useEffect(() => {
+    if (!initialOpenNewRequest) return;
+
+    if (typeof initialOpenNewRequest === 'string') {
+      if (initialOpenNewRequest.startsWith('new-correction')) {
+        const parts = initialOpenNewRequest.split(':');
+        const targetDate = parts[1] || todayWib || '2026-10-12';
+        const targetScope: 'CHECK_IN' | 'CHECK_OUT' | 'BOTH' = (parts[2] as any) || 'CHECK_IN';
+        setNewRequestType('ATTENDANCE_CORRECTION');
+        setCorrectionDate(targetDate);
+        setCorrectionScope(targetScope);
+        setNewTitle(getCorrectionTitle(targetScope, targetDate, targetAttendanceStatus));
+        if (targetScope === 'CHECK_OUT') {
+          setCorrectionReasonPreset('Lupa Check-Out Saat Selesai Jam Kerja / Pulang');
+        } else if (targetScope === 'CHECK_IN') {
+          setCorrectionReasonPreset('Lupa Check-In Saat Tiba di Lokasi Proyek');
+        } else {
+          setCorrectionReasonPreset('Lupa Check-In & Check-Out Seharian');
+        }
+        setNewDescription('');
+        setShowNewRequestModal(true);
+      } else if (initialOpenNewRequest.startsWith('new-leave')) {
+        const parts = initialOpenNewRequest.split(':');
+        const targetDate = parts[1];
+        setNewRequestType('LEAVE');
+        const defaultLeaveType: LeaveType = (newLeaveType === 'CUTI_ROSTER_NON_LOKAL' || currentUser.workLocationType === 'NON_LOKAL') ? 'CUTI_ROSTER_NON_LOKAL' : 'CUTI_TAHUNAN';
+        setNewLeaveType(defaultLeaveType);
+        setNewTitle(defaultLeaveType === 'CUTI_ROSTER_NON_LOKAL' ? 'Permohonan Cuti Roster' : 'Permohonan Cuti Tahunan');
+        setNewDescription('Keperluan cuti kerja tahunan / roster.');
+        if (targetDate) {
+          setNewStartDate(targetDate);
+          setNewEndDate(targetDate);
+          setNewDaysCount(1);
+          setSelectedLeaveDates([targetDate]);
+        }
+        setShowNewRequestModal(true);
+      } else {
+        setShowNewRequestModal(true);
+      }
+    } else if (initialOpenNewRequest === true) {
+      setShowNewRequestModal(true);
+    }
+  }, [initialOpenNewRequest, todayWib]);
 
   // Handler Pemilihan Tanggal via Kalender Mini Interaktif
   const handleLeaveDatesChange = (dates: string[]) => {
@@ -643,7 +715,7 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
 
       onSubmitNewLeaveRequest(newItem);
       setNewAttachment(null);
-      setShowNewRequestModal(false);
+      handleCloseNewRequestModal();
       return;
     }
 
@@ -692,7 +764,7 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
 
       onSubmitNewLeaveRequest(newItem);
       setNewAttachment(null);
-      setShowNewRequestModal(false);
+      handleCloseNewRequestModal();
       return;
     }
 
@@ -794,7 +866,7 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
 
     onSubmitNewLeaveRequest(newItem);
     setNewAttachment(null);
-    setShowNewRequestModal(false);
+    handleCloseNewRequestModal();
   };
 
   // Filter base approvals HANYA yang sesuai dengan authority wewenang user untuk approve:
@@ -2193,7 +2265,7 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
       {showNewRequestModal && typeof document !== 'undefined' && createPortal(
         <div 
           className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto animate-in fade-in"
-          onClick={() => setShowNewRequestModal(false)}
+          onClick={handleCloseNewRequestModal}
         >
           <div 
             className="bg-white rounded-3xl shadow-2xl max-w-lg w-full p-6 space-y-4 border border-slate-200 modal-dialog-animate my-auto max-h-[92vh] overflow-y-auto custom-scrollbar"
@@ -2218,7 +2290,7 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
                 </p>
               </div>
               <button
-                onClick={() => setShowNewRequestModal(false)}
+                onClick={handleCloseNewRequestModal}
                 className="p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -3174,7 +3246,7 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowNewRequestModal(false)}
+                  onClick={handleCloseNewRequestModal}
                   className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
                 >
                   Batal
