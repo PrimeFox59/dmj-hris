@@ -454,6 +454,7 @@ export interface ApprovalItem {
   startDate: string;
   endDate?: string;
   daysCount?: number;
+  selectedDates?: string[]; // Daftar tanggal cuti spesifik via interactive mini calendar picker
   lateMinutes?: number;
   earlyCheckOutMinutes?: number;
   scheduledCheckOutTime?: string;

@@ -54,6 +54,7 @@ import { LeaveGanttChartTab } from './LeaveGanttChartTab';
 import { DocumentAttachmentUpload, DocumentAttachmentData } from './DocumentAttachmentUpload';
 import { DocumentViewerModal } from './DocumentViewerModal';
 import { ExcelHeaderCell, useExcelTable, ActiveFiltersBar, ExcelColumnDefinition } from './ExcelColumnFilter';
+import { LeaveCalendarDatePicker } from './LeaveCalendarDatePicker';
 
 interface ApprovalHubTabProps {
   approvals: ApprovalItem[];
@@ -257,6 +258,7 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
   const [newStartDate, setNewStartDate] = useState(todayWib || '2026-10-10');
   const [newEndDate, setNewEndDate] = useState(todayWib || '2026-10-10');
   const [newDaysCount, setNewDaysCount] = useState(1);
+  const [selectedLeaveDates, setSelectedLeaveDates] = useState<string[]>([todayWib || '2026-10-10']);
   const [newTitle, setNewTitle] = useState('Permohonan Cuti Tahunan');
   const [newDescription, setNewDescription] = useState('Keperluan keluarga di luar kota.');
   const [isEarlySubmission, setIsEarlySubmission] = useState(false);
@@ -303,15 +305,37 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
     }
   };
 
-  // Bi-directional Date & Days Sync Handlers
+  // Handler Pemilihan Tanggal via Kalender Mini Interaktif
+  const handleLeaveDatesChange = (dates: string[]) => {
+    const sorted = [...dates].sort();
+    setSelectedLeaveDates(sorted);
+    if (sorted.length > 0) {
+      setNewStartDate(sorted[0]);
+      setNewEndDate(sorted[sorted.length - 1]);
+      setNewDaysCount(sorted.length);
+    } else {
+      setNewDaysCount(0);
+    }
+  };
+
+  // Bi-directional Date & Days Sync Handlers (Manual Input Fallback)
   const handleStartDateChange = (val: string) => {
     setNewStartDate(val);
     if (!newEndDate || newEndDate < val) {
       setNewEndDate(val);
       setNewDaysCount(1);
+      setSelectedLeaveDates([val]);
     } else {
       const days = calculateDaysDiff(val, newEndDate);
       setNewDaysCount(days);
+      const generated: string[] = [];
+      const s = new Date(val + 'T00:00:00');
+      for (let i = 0; i < days; i++) {
+        const cur = new Date(s);
+        cur.setDate(s.getDate() + i);
+        generated.push(cur.toISOString().split('T')[0]);
+      }
+      setSelectedLeaveDates(generated);
     }
   };
 
@@ -320,10 +344,19 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
       setNewStartDate(val);
       setNewEndDate(val);
       setNewDaysCount(1);
+      setSelectedLeaveDates([val]);
     } else {
       setNewEndDate(val);
       const days = calculateDaysDiff(newStartDate, val);
       setNewDaysCount(days);
+      const generated: string[] = [];
+      const s = new Date(newStartDate + 'T00:00:00');
+      for (let i = 0; i < days; i++) {
+        const cur = new Date(s);
+        cur.setDate(s.getDate() + i);
+        generated.push(cur.toISOString().split('T')[0]);
+      }
+      setSelectedLeaveDates(generated);
     }
   };
 
@@ -333,6 +366,14 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
     if (newStartDate) {
       const calculatedEnd = addDaysToDate(newStartDate, clamped);
       setNewEndDate(calculatedEnd);
+      const generated: string[] = [];
+      const s = new Date(newStartDate + 'T00:00:00');
+      for (let i = 0; i < clamped; i++) {
+        const cur = new Date(s);
+        cur.setDate(s.getDate() + i);
+        generated.push(cur.toISOString().split('T')[0]);
+      }
+      setSelectedLeaveDates(generated);
     }
   };
 
@@ -477,9 +518,15 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
           (correctionScope !== 'CHECK_OUT' && !targetCheckInTime) ||
           (correctionScope !== 'CHECK_IN' && !targetCheckOutTime)
         )
-      : ((isOverQuota && !agreeUnpaidDeduction) ||
-         (isOffSchedule && !offScheduleReason.trim()) ||
-         (isEarlySubmission && !earlyReason.trim()));
+      : (
+          selectedLeaveDates.length === 0 ||
+          !newStartDate ||
+          !newEndDate ||
+          !newDescription.trim() ||
+          (isOverQuota && !agreeUnpaidDeduction) ||
+          (isOffSchedule && !offScheduleReason.trim()) ||
+          (isEarlySubmission && !earlyReason.trim())
+        );
 
   const handleActionClick = (item: ApprovalItem, action: 'APPROVE' | 'REJECT' | 'REVISE') => {
     setReviewModalItem({ item, action });
@@ -717,6 +764,7 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
       startDate: newStartDate,
       endDate: (newStartDate && newDaysCount) ? addDaysToDate(newStartDate, newDaysCount) : newEndDate,
       daysCount: newDaysCount,
+      selectedDates: (newRequestType === 'LEAVE' || newRequestType === 'PERMIT') ? selectedLeaveDates : undefined,
       leaveType: (newRequestType === 'LEAVE' || isSick) ? newLeaveType : undefined,
       hasDoctorNote: isSick ? hasDoctorNote : undefined,
       leaveDeductionWaived: finalLeaveDeductionWaived,
@@ -3059,40 +3107,17 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
               </div>
 
               {newRequestType !== 'ATTENDANCE_CORRECTION' && newRequestType !== 'KASBON' && (
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <label className="text-[10px] font-bold text-slate-600 uppercase">Tanggal Mulai</label>
-                    <input
-                      type="date"
-                      value={newStartDate}
-                      onChange={e => handleStartDateChange(e.target.value)}
-                      className="w-full glass-input rounded-xl px-2 py-1.5 text-xs text-slate-800"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-bold text-slate-600 uppercase">Tanggal Akhir</label>
-                    <input
-                      type="date"
-                      value={newEndDate}
-                      onChange={e => handleEndDateChange(e.target.value)}
-                      className="w-full glass-input rounded-xl px-2 py-1.5 text-xs text-slate-800"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-bold text-slate-600 uppercase">Jumlah Hari</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={60}
-                      value={newDaysCount}
-                      onChange={e => handleDaysCountChange(Number(e.target.value))}
-                      className="w-full glass-input rounded-xl px-2 py-1.5 text-xs text-slate-800 font-mono-code font-bold"
-                      required
-                    />
-                  </div>
-                </div>
+                <LeaveCalendarDatePicker
+                  selectedDates={selectedLeaveDates}
+                  onChange={handleLeaveDatesChange}
+                  startDate={newStartDate}
+                  endDate={newEndDate}
+                  daysCount={newDaysCount}
+                  onManualStartDateChange={handleStartDateChange}
+                  onManualEndDateChange={handleEndDateChange}
+                  onManualDaysCountChange={handleDaysCountChange}
+                  accentColor="orange"
+                />
               )}
 
               <div>
@@ -3175,6 +3200,8 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
                         : !newDescription.trim()
                         ? 'Isi Alasan Koreksi'
                         : 'Kirim Pengajuan Koreksi Absensi')
+                    : selectedLeaveDates.length === 0
+                    ? 'Pilih Hari Cuti di Kalender'
                     : isOverQuota && !agreeUnpaidDeduction
                     ? 'Centang Konfirmasi Potong Gaji'
                     : isOffSchedule && !offScheduleReason.trim()
@@ -3588,6 +3615,19 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
                   </span>
                 )}
               </div>
+
+              {detailModalItem.selectedDates && detailModalItem.selectedDates.length > 0 && (
+                <div className="pt-1.5 border-t border-slate-200/60">
+                  <span className="text-[10px] text-slate-500 font-bold uppercase block mb-1">Rincian Hari Cuti Terpilih ({detailModalItem.selectedDates.length} Hari):</span>
+                  <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto p-1 bg-white rounded-xl border border-slate-200">
+                    {detailModalItem.selectedDates.map(dStr => (
+                      <span key={dStr} className="px-2 py-0.5 rounded-md bg-orange-50 border border-orange-200 text-[#FF6B00] font-mono-code text-[10.5px] font-bold">
+                        {formatIndonesianDateDisplay(dStr)}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {hasDocumentAttachment(detailModalItem) && (
                 <div className="pt-2 border-t border-slate-200/60 space-y-2">

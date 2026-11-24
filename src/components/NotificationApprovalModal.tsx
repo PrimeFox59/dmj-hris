@@ -52,6 +52,7 @@ import {
 import { PwaNotificationSettingsPanel } from './PwaNotificationSettingsPanel';
 import { DocumentAttachmentUpload, DocumentAttachmentData } from './DocumentAttachmentUpload';
 import { DocumentViewerModal } from './DocumentViewerModal';
+import { LeaveCalendarDatePicker } from './LeaveCalendarDatePicker';
 
 interface NotificationApprovalModalProps {
   isOpen: boolean;
@@ -212,6 +213,7 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
   const [newStartDate, setNewStartDate] = useState(todayWib || '2026-10-10');
   const [newEndDate, setNewEndDate] = useState(todayWib || '2026-10-10');
   const [newDaysCount, setNewDaysCount] = useState(1);
+  const [selectedLeaveDates, setSelectedLeaveDates] = useState<string[]>([todayWib || '2026-10-10']);
   const [newTitle, setNewTitle] = useState('Permohonan Cuti Tahunan');
   const [newDescription, setNewDescription] = useState('Keperluan keluarga di luar kota.');
   const [isEarlySubmission, setIsEarlySubmission] = useState(false);
@@ -376,15 +378,37 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
     return employees.find(e => e.id === currentUserProject.projectManagerId);
   }, [currentUserProject, employees]);
 
-  // Bi-directional Date & Days Sync Handlers
+  // Handler Pemilihan Tanggal via Kalender Mini Interaktif
+  const handleLeaveDatesChange = (dates: string[]) => {
+    const sorted = [...dates].sort();
+    setSelectedLeaveDates(sorted);
+    if (sorted.length > 0) {
+      setNewStartDate(sorted[0]);
+      setNewEndDate(sorted[sorted.length - 1]);
+      setNewDaysCount(sorted.length);
+    } else {
+      setNewDaysCount(0);
+    }
+  };
+
+  // Bi-directional Date & Days Sync Handlers (Manual Input Fallback)
   const handleStartDateChange = (val: string) => {
     setNewStartDate(val);
     if (!newEndDate || newEndDate < val) {
       setNewEndDate(val);
       setNewDaysCount(1);
+      setSelectedLeaveDates([val]);
     } else {
       const days = calculateDaysDiff(val, newEndDate);
       setNewDaysCount(days);
+      const generated: string[] = [];
+      const s = new Date(val + 'T00:00:00');
+      for (let i = 0; i < days; i++) {
+        const cur = new Date(s);
+        cur.setDate(s.getDate() + i);
+        generated.push(cur.toISOString().split('T')[0]);
+      }
+      setSelectedLeaveDates(generated);
     }
   };
 
@@ -393,10 +417,19 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
       setNewStartDate(val);
       setNewEndDate(val);
       setNewDaysCount(1);
+      setSelectedLeaveDates([val]);
     } else {
       setNewEndDate(val);
       const days = calculateDaysDiff(newStartDate, val);
       setNewDaysCount(days);
+      const generated: string[] = [];
+      const s = new Date(newStartDate + 'T00:00:00');
+      for (let i = 0; i < days; i++) {
+        const cur = new Date(s);
+        cur.setDate(s.getDate() + i);
+        generated.push(cur.toISOString().split('T')[0]);
+      }
+      setSelectedLeaveDates(generated);
     }
   };
 
@@ -406,6 +439,14 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
     if (newStartDate) {
       const calculatedEnd = addDaysToDate(newStartDate, clamped);
       setNewEndDate(calculatedEnd);
+      const generated: string[] = [];
+      const s = new Date(newStartDate + 'T00:00:00');
+      for (let i = 0; i < clamped; i++) {
+        const cur = new Date(s);
+        cur.setDate(s.getDate() + i);
+        generated.push(cur.toISOString().split('T')[0]);
+      }
+      setSelectedLeaveDates(generated);
     }
   };
 
@@ -450,9 +491,15 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
           (correctionScope !== 'CHECK_OUT' && !targetCheckInTime) ||
           (correctionScope !== 'CHECK_IN' && !targetCheckOutTime)
         )
-      : ((isOverQuota && !agreeUnpaidDeduction) ||
-         (isOffSchedule && !offScheduleReason.trim()) ||
-         (isEarlySubmission && !earlyReason.trim()));
+      : (
+          selectedLeaveDates.length === 0 ||
+          !newStartDate ||
+          !newEndDate ||
+          !newDescription.trim() ||
+          (isOverQuota && !agreeUnpaidDeduction) ||
+          (isOffSchedule && !offScheduleReason.trim()) ||
+          (isEarlySubmission && !earlyReason.trim())
+        );
 
   // Close on Escape key
   useEffect(() => {
@@ -734,6 +781,7 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
       startDate: newStartDate,
       endDate: (newStartDate && newDaysCount) ? addDaysToDate(newStartDate, newDaysCount) : newEndDate,
       daysCount: newDaysCount,
+      selectedDates: (newRequestType === 'LEAVE' || newRequestType === 'PERMIT') ? selectedLeaveDates : undefined,
       leaveType: (newRequestType === 'LEAVE' || isSick) ? newLeaveType : undefined,
       hasDoctorNote: isSick ? hasDoctorNote : undefined,
       leaveDeductionWaived: finalLeaveDeductionWaived,
@@ -2486,40 +2534,17 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
                 </div>
               ) : (
                 <>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                    <div>
-                      <label className="text-[10px] font-bold text-slate-600 uppercase">Tanggal Mulai</label>
-                      <input
-                        type="date"
-                        value={newStartDate}
-                        onChange={e => handleStartDateChange(e.target.value)}
-                        className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 font-mono-code font-bold"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] font-bold text-slate-600 uppercase">Tanggal Selesai</label>
-                      <input
-                        type="date"
-                        value={newEndDate}
-                        onChange={e => handleEndDateChange(e.target.value)}
-                        className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 font-mono-code font-bold"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] font-bold text-slate-600 uppercase">Total Hari</label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={60}
-                        value={newDaysCount}
-                        onChange={e => handleDaysCountChange(Number(e.target.value))}
-                        className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 font-mono-code font-bold"
-                        required
-                      />
-                    </div>
-                  </div>
+                  <LeaveCalendarDatePicker
+                    selectedDates={selectedLeaveDates}
+                    onChange={handleLeaveDatesChange}
+                    startDate={newStartDate}
+                    endDate={newEndDate}
+                    daysCount={newDaysCount}
+                    onManualStartDateChange={handleStartDateChange}
+                    onManualEndDateChange={handleEndDateChange}
+                    onManualDaysCountChange={handleDaysCountChange}
+                    accentColor="orange"
+                  />
 
                   <div className="text-xs">
                     <label className="text-[10px] font-bold text-slate-600 uppercase">Judul Ringkas</label>
@@ -2602,6 +2627,8 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
                           : !newDescription.trim()
                           ? 'Isi Alasan Koreksi'
                           : 'Kirim Pengajuan Koreksi Absensi')
+                      : newRequestType !== 'KASBON' && selectedLeaveDates.length === 0
+                      ? 'Pilih Hari Cuti di Kalender'
                       : isOverQuota && !agreeUnpaidDeduction
                       ? 'Centang Konfirmasi Potong Gaji'
                       : isOffSchedule && !offScheduleReason.trim()

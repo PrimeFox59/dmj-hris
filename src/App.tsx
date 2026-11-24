@@ -1340,13 +1340,17 @@ export function App() {
 
           // Sinkronisasi status absensi karyawan (SICK / LEAVE) agar tidak terhitung Alpha / mangkir
           if ((isSickLeave || item.type === 'LEAVE' || item.type === 'PERMIT') && item.startDate) {
-            const startD = new Date(item.startDate);
-            const daysNum = Math.max(1, item.daysCount || 1);
-            const targetDates: string[] = [];
-            for (let i = 0; i < daysNum; i++) {
-              const cur = new Date(startD);
-              cur.setDate(startD.getDate() + i);
-              targetDates.push(cur.toISOString().split('T')[0]);
+            const targetDates: string[] = (Array.isArray(item.selectedDates) && item.selectedDates.length > 0)
+              ? item.selectedDates
+              : [];
+            if (targetDates.length === 0) {
+              const startD = new Date(item.startDate);
+              const daysNum = Math.max(1, item.daysCount || 1);
+              for (let i = 0; i < daysNum; i++) {
+                const cur = new Date(startD);
+                cur.setDate(startD.getDate() + i);
+                targetDates.push(cur.toISOString().split('T')[0]);
+              }
             }
 
             const attStatus: AttendanceStatus = isSickLeave ? 'SICK' : 'LEAVE';

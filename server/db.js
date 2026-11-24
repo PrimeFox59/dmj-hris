@@ -2447,19 +2447,28 @@ export function updateApproval(id, status, reviewNote, reviewedBy = 'Direksi / H
     }
 
     // Synchronize attendance records in SQLite for approved sick/leave dates so employee is not marked Alpha
-    if (item.startDate) {
+    if (item.startDate || (Array.isArray(item.selectedDates) && item.selectedDates.length > 0)) {
       try {
-        const startD = new Date(item.startDate);
-        const daysNum = Math.max(1, Number(item.daysCount) || 1);
         const attStatus = isSickLeave ? 'SICK' : 'LEAVE';
         const attNote = isSickLeave
           ? (hasDoctorNote ? 'Cuti Sakit dengan Surat Dokter (Disetujui HR - Bebas Potong Cuti)' : 'Cuti Sakit Tanpa Surat Dokter (Disetujui HR - Potong Cuti)')
           : `${item.title} (Disetujui)`;
 
-        for (let i = 0; i < daysNum; i++) {
-          const cur = new Date(startD);
-          cur.setDate(startD.getDate() + i);
-          const dStr = cur.toISOString().split('T')[0];
+        const datesToProcess = (Array.isArray(item.selectedDates) && item.selectedDates.length > 0)
+          ? item.selectedDates
+          : [];
+        if (datesToProcess.length === 0 && item.startDate) {
+          const startD = new Date(item.startDate);
+          const daysNum = Math.max(1, Number(item.daysCount) || 1);
+          for (let i = 0; i < daysNum; i++) {
+            const cur = new Date(startD);
+            cur.setDate(startD.getDate() + i);
+            datesToProcess.push(cur.toISOString().split('T')[0]);
+          }
+        }
+
+        for (let i = 0; i < datesToProcess.length; i++) {
+          const dStr = datesToProcess[i];
           const existingAtt = db.prepare('SELECT id, data_json FROM attendances WHERE employeeId = ? AND date = ?;').get(item.employeeId, dStr);
           if (existingAtt) {
             let attObj = {};
