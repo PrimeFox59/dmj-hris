@@ -1406,6 +1406,7 @@ export function App() {
           if (item.type === 'ATTENDANCE_CORRECTION') {
             const corrDate = item.startDate;
             const reviewerName = `${currentUser.name} (${currentUser.role})`;
+            const scope = item.correctionScope || 'BOTH';
             setAttendances(attList => {
               const existingIdx = attList.findIndex(a => a.employeeId === item.employeeId && a.date === corrDate);
               const targetStatus: AttendanceStatus = (item.targetStatus as AttendanceStatus) || 'ON_TIME';
@@ -1414,10 +1415,18 @@ export function App() {
               const targetLateMinutes = isLate ? 30 : 0;
               if (existingIdx >= 0) {
                 const nextList = [...attList];
+                const existing = nextList[existingIdx];
+                const finalCheckIn = scope === 'CHECK_OUT'
+                  ? (existing.checkInTime || '08:00:00')
+                  : (item.targetCheckInTime || existing.checkInTime || '08:00:00');
+                const finalCheckOut = scope === 'CHECK_IN'
+                  ? existing.checkOutTime
+                  : (item.targetCheckOutTime || existing.checkOutTime);
+
                 nextList[existingIdx] = {
                   ...nextList[existingIdx],
-                  checkInTime: item.targetCheckInTime || nextList[existingIdx].checkInTime || '08:00:00',
-                  checkOutTime: item.targetCheckOutTime || nextList[existingIdx].checkOutTime,
+                  checkInTime: finalCheckIn,
+                  checkOutTime: finalCheckOut,
                   status: targetStatus,
                   mode: targetMode,
                   isLate,
@@ -1425,7 +1434,7 @@ export function App() {
                   approvalStatus: 'APPROVED',
                   approvedBy: reviewerName,
                   approvalDate: new Date().toISOString().substring(0, 10),
-                  approvalNote: reviewerNote || 'Disetujui via koreksi absensi',
+                  approvalNote: reviewerNote || `Disetujui via koreksi absensi (${scope === 'CHECK_IN' ? 'Masuk' : scope === 'CHECK_OUT' ? 'Pulang' : 'Masuk & Pulang'})`,
                   isHrCorrected: true,
                   hrCorrectedBy: reviewerName,
                   hrCorrectedAt: new Date().toISOString().replace('T', ' ').substring(0, 19),
@@ -1433,6 +1442,8 @@ export function App() {
                 };
                 return nextList;
               } else {
+                const finalCheckIn = scope === 'CHECK_OUT' ? '08:00:00' : (item.targetCheckInTime || '08:00:00');
+                const finalCheckOut = scope === 'CHECK_IN' ? undefined : item.targetCheckOutTime;
                 const newAtt: AttendanceRecord = {
                   id: `ATT-CORR-${item.id}`,
                   employeeId: item.employeeId,
@@ -1441,8 +1452,8 @@ export function App() {
                   employeeNik: item.employeeNik || '',
                   department: item.department || 'Operasional',
                   date: corrDate,
-                  checkInTime: item.targetCheckInTime || '08:00:00',
-                  checkOutTime: item.targetCheckOutTime,
+                  checkInTime: finalCheckIn,
+                  checkOutTime: finalCheckOut,
                   mode: targetMode,
                   status: targetStatus,
                   photoUrl: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150',
@@ -1454,13 +1465,13 @@ export function App() {
                     inGeofence: true,
                     distanceMeters: 0
                   },
-                  note: `Disetujui koreksi absensi oleh ${reviewerName}`,
+                  note: `Disetujui koreksi absensi (${scope === 'CHECK_IN' ? 'Masuk' : scope === 'CHECK_OUT' ? 'Pulang' : 'Masuk & Pulang'}) oleh ${reviewerName}`,
                   isLate,
                   lateMinutes: targetLateMinutes,
                   approvalStatus: 'APPROVED',
                   approvedBy: reviewerName,
                   approvalDate: new Date().toISOString().substring(0, 10),
-                  approvalNote: reviewerNote || 'Disetujui via koreksi absensi',
+                  approvalNote: reviewerNote || `Disetujui via koreksi absensi (${scope === 'CHECK_IN' ? 'Masuk' : scope === 'CHECK_OUT' ? 'Pulang' : 'Masuk & Pulang'})`,
                   isHrCorrected: true,
                   hrCorrectedBy: reviewerName,
                   hrCorrectedAt: new Date().toISOString().replace('T', ' ').substring(0, 19),
@@ -2045,6 +2056,7 @@ export function App() {
         {(activeTab === 'approvals' || activeTab === 'leave_gantt') && (
           <ApprovalHubTab
             approvals={approvals}
+            attendances={attendances}
             employees={employees}
             projects={projects}
             currentUser={currentUser}
@@ -2286,6 +2298,7 @@ export function App() {
         isOpen={isNotificationModalOpen}
         onClose={() => setIsNotificationModalOpen(false)}
         approvals={userScopedApprovals}
+        attendances={attendances}
         employees={employees}
         projects={projects}
         currentUser={currentUser}

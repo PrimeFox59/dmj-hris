@@ -490,6 +490,7 @@ export interface ApprovalItem {
   actualUsedDays?: number;
   earlyReturnDate?: string;
   // Metadata Koreksi Absensi Mandiri & Penugasan Proyek
+  correctionScope?: 'CHECK_IN' | 'CHECK_OUT' | 'BOTH';
   targetCheckInTime?: string;
   targetCheckOutTime?: string;
   targetStatus?: 'ON_TIME' | 'LATE' | 'DINAS_LUAR' | 'OUT_OF_GEOFENCE' | AttendanceStatus;

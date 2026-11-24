@@ -2351,9 +2351,16 @@ export function updateApproval(id, status, reviewNote, reviewedBy = 'Direksi / H
       };
     }
 
-    const checkIn = (item.targetCheckInTime || attRecord.checkInTime || '08:00:00').replace(/\./g, ':');
-    const checkOut = item.targetCheckOutTime ? item.targetCheckOutTime.replace(/\./g, ':') : (attRecord.checkOutTime || null);
-    const attStatus = item.targetStatus || 'ON_TIME';
+    const scope = item.correctionScope || 'BOTH';
+    let checkIn = attRecord.checkInTime || '08:00:00';
+    if (scope !== 'CHECK_OUT' && item.targetCheckInTime) {
+      checkIn = item.targetCheckInTime.replace(/\./g, ':');
+    }
+    let checkOut = attRecord.checkOutTime || null;
+    if (scope !== 'CHECK_IN' && item.targetCheckOutTime) {
+      checkOut = item.targetCheckOutTime.replace(/\./g, ':');
+    }
+    const attStatus = item.targetStatus || attRecord.status || 'ON_TIME';
 
     attRecord.id = attId;
     attRecord.checkInTime = checkIn;
@@ -2368,7 +2375,7 @@ export function updateApproval(id, status, reviewNote, reviewedBy = 'Direksi / H
     attRecord.isHrCorrected = true;
     attRecord.hrCorrectedBy = reviewedBy;
     attRecord.hrCorrectedAt = now;
-    attRecord.hrCorrectionNotes = `Koreksi mandiri disetujui: ${item.description || ''}${reviewNote ? ` (Catatan: ${reviewNote})` : ''}`;
+    attRecord.hrCorrectionNotes = `Koreksi mandiri (${scope === 'CHECK_IN' ? 'Masuk' : scope === 'CHECK_OUT' ? 'Pulang' : 'Masuk & Pulang'}) disetujui: ${item.description || ''}${reviewNote ? ` (Catatan: ${reviewNote})` : ''}`;
 
     db.prepare(`
       INSERT OR REPLACE INTO attendances (

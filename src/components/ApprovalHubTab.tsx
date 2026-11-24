@@ -36,10 +36,11 @@ import {
   ShieldCheck,
   CreditCard,
   Lock,
-  LogOut
+  LogOut,
+  LogIn
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { Employee, ApprovalItem, LeaveType, SystemRole, getEffectiveSystemRole, Project, KasbonRecord, KasbonRepaymentType, KasbonInstallmentSchedule } from '../types';
+import { Employee, ApprovalItem, AttendanceRecord, LeaveType, SystemRole, getEffectiveSystemRole, Project, KasbonRecord, KasbonRepaymentType, KasbonInstallmentSchedule } from '../types';
 import { 
   isHrEmployee, 
   isFinanceEmployee, 
@@ -56,6 +57,7 @@ import { ExcelHeaderCell, useExcelTable, ActiveFiltersBar, ExcelColumnDefinition
 
 interface ApprovalHubTabProps {
   approvals: ApprovalItem[];
+  attendances?: AttendanceRecord[];
   employees: Employee[];
   projects?: Project[];
   currentUser: Employee;
@@ -71,6 +73,7 @@ interface ApprovalHubTabProps {
 
 export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
   approvals,
+  attendances = [],
   employees,
   projects = [],
   currentUser,
@@ -272,10 +275,33 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
 
   // State Khusus Koreksi Absensi Mandiri
   const [correctionDate, setCorrectionDate] = useState(todayWib || '2026-10-12');
+  const [correctionScope, setCorrectionScope] = useState<'CHECK_IN' | 'CHECK_OUT' | 'BOTH'>('CHECK_IN');
   const [targetCheckInTime, setTargetCheckInTime] = useState('08:00:00');
   const [targetCheckOutTime, setTargetCheckOutTime] = useState('17:00:00');
   const [targetAttendanceStatus, setTargetAttendanceStatus] = useState<'ON_TIME' | 'LATE' | 'DINAS_LUAR'>('ON_TIME');
-  const [correctionReasonPreset, setCorrectionReasonPreset] = useState('Lupa Check-In Saat Tiba di Lokasi');
+  const [correctionReasonPreset, setCorrectionReasonPreset] = useState('Lupa Check-In Saat Tiba di Lokasi Proyek');
+
+  // Deteksi rekam presensi aktual pada tanggal yang dipilih
+  const existingRecordForDate = React.useMemo(() => {
+    if (!attendances || !correctionDate || !currentUser?.id) return null;
+    return attendances.find(a => a.employeeId === currentUser.id && a.date === correctionDate) || null;
+  }, [attendances, correctionDate, currentUser?.id]);
+
+  const getCorrectionTitle = (
+    scope: 'CHECK_IN' | 'CHECK_OUT' | 'BOTH',
+    date: string,
+    status: 'ON_TIME' | 'LATE' | 'DINAS_LUAR'
+  ) => {
+    const dateFormatted = formatIndonesianDateDisplay(date);
+    const statusLabel = status === 'ON_TIME' ? 'Tepat Waktu' : status === 'LATE' ? 'Terlambat' : 'Dinas Luar';
+    if (scope === 'CHECK_IN') {
+      return `Koreksi Absen Masuk: ${dateFormatted} (${statusLabel})`;
+    } else if (scope === 'CHECK_OUT') {
+      return `Koreksi Absen Pulang: ${dateFormatted}`;
+    } else {
+      return `Koreksi Absen Masuk & Pulang: ${dateFormatted} (${statusLabel})`;
+    }
+  };
 
   // Bi-directional Date & Days Sync Handlers
   const handleStartDateChange = (val: string) => {
@@ -318,7 +344,7 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
       setNewTitle(`Pengajuan Kasbon Pribadi: Rp ${kasbonAmount.toLocaleString('id-ID')} (${kasbonRepaymentType === 'TOTAL_BULANAN' ? 'Lunas 1 Bln' : `Cicilan ${count}x`})`);
       setNewDescription('Pengajuan Kasbon Pribadi Karyawan');
     } else if (type === 'ATTENDANCE_CORRECTION') {
-      setNewTitle(`Koreksi Absensi: ${formatIndonesianDateDisplay(correctionDate)}`);
+      setNewTitle(getCorrectionTitle(correctionScope, correctionDate, targetAttendanceStatus));
       setNewDescription('');
     } else if (type === 'LEAVE') {
       const defaultLeaveType: LeaveType = (newLeaveType === 'CUTI_ROSTER_NON_LOKAL' || currentUser.workLocationType === 'NON_LOKAL') ? 'CUTI_ROSTER_NON_LOKAL' : 'CUTI_TAHUNAN';
@@ -445,7 +471,12 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
     newRequestType === 'KASBON'
       ? (!kasbonAmount || kasbonAmount <= 0 || !kasbonBankName.trim() || !kasbonAccountNumber.trim() || !newDescription.trim())
       : newRequestType === 'ATTENDANCE_CORRECTION'
-      ? (!correctionDate || !targetCheckInTime || !newDescription.trim())
+      ? (
+          !correctionDate ||
+          !newDescription.trim() ||
+          (correctionScope !== 'CHECK_OUT' && !targetCheckInTime) ||
+          (correctionScope !== 'CHECK_IN' && !targetCheckOutTime)
+        )
       : ((isOverQuota && !agreeUnpaidDeduction) ||
          (isOffSchedule && !offScheduleReason.trim()) ||
          (isEarlySubmission && !earlyReason.trim()));
@@ -574,20 +605,27 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
       const pmEmp = currentUserProjectManager;
       const approverRole: 'PM' | 'HR' = (targetProj && pmEmp) ? 'PM' : 'HR';
 
+      const scopeLabel = correctionScope === 'CHECK_IN'
+        ? 'Absen Masuk Saja'
+        : correctionScope === 'CHECK_OUT'
+        ? 'Absen Pulang Saja'
+        : 'Absen Masuk & Pulang';
+
       const newItem: ApprovalItem = {
         id: `APP-CORR-${Date.now()}`,
         type: 'ATTENDANCE_CORRECTION',
+        correctionScope,
         employeeId: currentUser.id,
         employeeName: currentUser.name,
         employeeNik: currentUser.nik,
         department: currentUser.department,
-        title: `Koreksi Absensi: ${formatIndonesianDateDisplay(correctionDate)} (${targetAttendanceStatus === 'ON_TIME' ? 'Tepat Waktu' : targetAttendanceStatus === 'LATE' ? 'Terlambat' : 'Dinas Luar'})`,
-        description: `[Alasan: ${correctionReasonPreset}] ${newDescription}`,
+        title: getCorrectionTitle(correctionScope, correctionDate, targetAttendanceStatus),
+        description: `[Opsi: ${scopeLabel}] [Alasan: ${correctionReasonPreset}] ${newDescription}`,
         startDate: correctionDate,
         endDate: correctionDate,
         daysCount: 1,
-        targetCheckInTime,
-        targetCheckOutTime: targetCheckOutTime || undefined,
+        targetCheckInTime: correctionScope !== 'CHECK_OUT' ? targetCheckInTime : undefined,
+        targetCheckOutTime: correctionScope !== 'CHECK_IN' ? (targetCheckOutTime || undefined) : undefined,
         targetStatus: targetAttendanceStatus,
         projectId: targetProj?.id,
         projectCode: targetProj?.code,
@@ -1615,8 +1653,14 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
                           </p>
 
                           {item.type === 'ATTENDANCE_CORRECTION' && (
-                            <div className="text-[10px] font-mono-code text-teal-800 bg-teal-50 px-1.5 py-0.5 rounded truncate max-w-[220px] border border-teal-200" title={`Target: ${item.targetCheckInTime || '(Tanpa Absen Masuk)'} s/d ${item.targetCheckOutTime || '-'}`}>
-                              Target: <b>{item.targetCheckInTime || '(Tanpa Absen Masuk)'}</b> s/d <b>{item.targetCheckOutTime || '-'}</b>
+                            <div className="text-[10px] font-mono-code text-teal-800 bg-teal-50 px-1.5 py-0.5 rounded truncate max-w-[260px] border border-teal-200" title={`Target: ${item.targetCheckInTime || '(Tanpa Absen Masuk)'} s/d ${item.targetCheckOutTime || '-'}`}>
+                              {item.correctionScope === 'CHECK_IN' ? (
+                                <>Koreksi Masuk: <b>{item.targetCheckInTime || '-'} WIB</b> (Pulang Tetap)</>
+                              ) : item.correctionScope === 'CHECK_OUT' ? (
+                                <>Koreksi Pulang: <b>{item.targetCheckOutTime || '-'} WIB</b> (Masuk Tetap)</>
+                              ) : (
+                                <>Target: <b>{item.targetCheckInTime || '(Tanpa Masuk)'}</b> s/d <b>{item.targetCheckOutTime || '-'}</b></>
+                              )}
                             </div>
                           )}
 
@@ -2454,6 +2498,93 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
                     )}
                   </div>
 
+                  {/* PILIHAN OPSI LINGKUP KOREKSI: MASUK / PULANG / KEDUANYA */}
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-700 uppercase block mb-1.5 tracking-wider">
+                      Bagian Presensi yang Ingin Dikoreksi:
+                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCorrectionScope('CHECK_IN');
+                          setCorrectionReasonPreset('Lupa Check-In Saat Tiba di Lokasi Proyek');
+                          setNewTitle(getCorrectionTitle('CHECK_IN', correctionDate, targetAttendanceStatus));
+                        }}
+                        className={`px-2.5 py-2 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
+                          correctionScope === 'CHECK_IN'
+                            ? 'bg-teal-700 text-white border-teal-800 shadow-sm ring-2 ring-teal-500/30'
+                            : 'bg-white text-slate-700 border-teal-200 hover:bg-teal-50/70'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <LogIn className="w-3.5 h-3.5" />
+                          <span>Absen Masuk</span>
+                        </div>
+                        <span className={`text-[9px] font-normal ${correctionScope === 'CHECK_IN' ? 'text-teal-100' : 'text-slate-500'}`}>
+                          (Check-In Saja)
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCorrectionScope('CHECK_OUT');
+                          setCorrectionReasonPreset('Lupa Check-Out Saat Selesai Jam Kerja / Pulang');
+                          setNewTitle(getCorrectionTitle('CHECK_OUT', correctionDate, targetAttendanceStatus));
+                        }}
+                        className={`px-2.5 py-2 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
+                          correctionScope === 'CHECK_OUT'
+                            ? 'bg-teal-700 text-white border-teal-800 shadow-sm ring-2 ring-teal-500/30'
+                            : 'bg-white text-slate-700 border-teal-200 hover:bg-teal-50/70'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <LogOut className="w-3.5 h-3.5" />
+                          <span>Absen Pulang</span>
+                        </div>
+                        <span className={`text-[9px] font-normal ${correctionScope === 'CHECK_OUT' ? 'text-teal-100' : 'text-slate-500'}`}>
+                          (Check-Out Saja)
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCorrectionScope('BOTH');
+                          setCorrectionReasonPreset('Lupa Check-In & Check-Out Seharian');
+                          setNewTitle(getCorrectionTitle('BOTH', correctionDate, targetAttendanceStatus));
+                        }}
+                        className={`px-2.5 py-2 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
+                          correctionScope === 'BOTH'
+                            ? 'bg-teal-700 text-white border-teal-800 shadow-sm ring-2 ring-teal-500/30'
+                            : 'bg-white text-slate-700 border-teal-200 hover:bg-teal-50/70'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>Keduanya</span>
+                        </div>
+                        <span className={`text-[9px] font-normal ${correctionScope === 'BOTH' ? 'text-teal-100' : 'text-slate-500'}`}>
+                          (Masuk & Pulang)
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Deteksi Rekam Presensi Aktual pada Tanggal Ini */}
+                  {existingRecordForDate && (
+                    <div className="p-2.5 rounded-xl bg-teal-100/70 border border-teal-300 text-teal-950 text-[11px] flex items-center justify-between shadow-2xs">
+                      <div className="flex items-center gap-1.5 font-medium">
+                        <Info className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                        <span>Data Aktual: <b>{existingRecordForDate.status}</b> ({existingRecordForDate.mode})</span>
+                      </div>
+                      <div className="font-mono-code text-[10.5px] font-bold text-teal-950">
+                        Masuk: <span className="underline">{existingRecordForDate.checkInTime || '(Kosong)'}</span> • Pulang: <span className="underline">{existingRecordForDate.checkOutTime || '(Kosong)'}</span>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="text-[10px] font-bold text-slate-700 uppercase block mb-1">
@@ -2464,7 +2595,7 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
                         value={correctionDate}
                         onChange={e => {
                           setCorrectionDate(e.target.value);
-                          setNewTitle(`Koreksi Absensi: ${formatIndonesianDateDisplay(e.target.value)}`);
+                          setNewTitle(getCorrectionTitle(correctionScope, e.target.value, targetAttendanceStatus));
                         }}
                         className="w-full glass-input rounded-xl px-3 py-2 text-xs text-slate-800 bg-white"
                         required
@@ -2476,7 +2607,11 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
                       </label>
                       <select
                         value={targetAttendanceStatus}
-                        onChange={e => setTargetAttendanceStatus(e.target.value as any)}
+                        onChange={e => {
+                          const newStat = e.target.value as any;
+                          setTargetAttendanceStatus(newStat);
+                          setNewTitle(getCorrectionTitle(correctionScope, correctionDate, newStat));
+                        }}
                         className="w-full glass-input rounded-xl px-3 py-2 text-xs text-slate-800 bg-white"
                       >
                         <option value="ON_TIME">Tepat Waktu (Hadir WFO / Site)</option>
@@ -2488,29 +2623,58 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="text-[10px] font-bold text-slate-700 uppercase block mb-1">
-                        Jam Masuk (Check-In)
-                      </label>
-                      <input
-                        type="time"
-                        step="1"
-                        value={targetCheckInTime}
-                        onChange={e => setTargetCheckInTime(e.target.value)}
-                        className="w-full glass-input rounded-xl px-3 py-2 text-xs text-slate-800 font-mono-code bg-white"
-                        required
-                      />
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[10px] font-bold text-slate-700 uppercase">
+                          Jam Masuk (Check-In)
+                        </label>
+                        {correctionScope === 'CHECK_OUT' ? (
+                          <span className="text-[9px] text-slate-400 font-semibold">(Tetap Aktual)</span>
+                        ) : (
+                          <span className="text-[9px] text-teal-700 font-bold">* Wajib</span>
+                        )}
+                      </div>
+                      {correctionScope === 'CHECK_OUT' ? (
+                        <div className="w-full rounded-xl px-3 py-2 text-xs text-slate-500 bg-slate-100/90 border border-slate-200 font-mono-code flex items-center justify-between">
+                          <span>{existingRecordForDate?.checkInTime || targetCheckInTime || '--:--:--'}</span>
+                          <span className="text-[9.5px] text-slate-400 italic">Tidak dikoreksi</span>
+                        </div>
+                      ) : (
+                        <input
+                          type="time"
+                          step="1"
+                          value={targetCheckInTime}
+                          onChange={e => setTargetCheckInTime(e.target.value)}
+                          className="w-full glass-input rounded-xl px-3 py-2 text-xs text-slate-800 font-mono-code bg-white border border-teal-300 focus:ring-2 focus:ring-teal-500"
+                          required
+                        />
+                      )}
                     </div>
                     <div>
-                      <label className="text-[10px] font-bold text-slate-700 uppercase block mb-1">
-                        Jam Pulang (Check-Out)
-                      </label>
-                      <input
-                        type="time"
-                        step="1"
-                        value={targetCheckOutTime}
-                        onChange={e => setTargetCheckOutTime(e.target.value)}
-                        className="w-full glass-input rounded-xl px-3 py-2 text-xs text-slate-800 font-mono-code bg-white"
-                      />
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[10px] font-bold text-slate-700 uppercase">
+                          Jam Pulang (Check-Out)
+                        </label>
+                        {correctionScope === 'CHECK_IN' ? (
+                          <span className="text-[9px] text-slate-400 font-semibold">(Tetap Aktual)</span>
+                        ) : (
+                          <span className="text-[9px] text-teal-700 font-bold">* Wajib</span>
+                        )}
+                      </div>
+                      {correctionScope === 'CHECK_IN' ? (
+                        <div className="w-full rounded-xl px-3 py-2 text-xs text-slate-500 bg-slate-100/90 border border-slate-200 font-mono-code flex items-center justify-between">
+                          <span>{existingRecordForDate?.checkOutTime || targetCheckOutTime || '--:--:--'}</span>
+                          <span className="text-[9.5px] text-slate-400 italic">Tidak dikoreksi</span>
+                        </div>
+                      ) : (
+                        <input
+                          type="time"
+                          step="1"
+                          value={targetCheckOutTime}
+                          onChange={e => setTargetCheckOutTime(e.target.value)}
+                          className="w-full glass-input rounded-xl px-3 py-2 text-xs text-slate-800 font-mono-code bg-white border border-teal-300 focus:ring-2 focus:ring-teal-500"
+                          required
+                        />
+                      )}
                     </div>
                   </div>
 
@@ -2523,12 +2687,35 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
                       onChange={e => setCorrectionReasonPreset(e.target.value)}
                       className="w-full glass-input rounded-xl px-3 py-2 text-xs text-slate-800 bg-white"
                     >
-                      <option value="Lupa Check-In Saat Tiba di Lokasi Proyek">Lupa Check-In Saat Tiba di Lokasi Proyek</option>
-                      <option value="Terkendala Sinyal / Jaringan Seluler di Site">Terkendala Sinyal / Jaringan Seluler di Site</option>
-                      <option value="Kendala GPS Geofence Lokasi Lapangan">Kendala GPS Geofence Lokasi Lapangan</option>
-                      <option value="Perangkat HP Baterai Habis / Rusak">Perangkat HP Baterai Habis / Rusak</option>
-                      <option value="Tugas Lapangan Mendadak / Tanggap Darurat">Tugas Lapangan Mendadak / Tanggap Darurat</option>
-                      <option value="Lainnya">Alasan Lainnya (Jelaskan di Catatan)</option>
+                      {correctionScope === 'CHECK_IN' ? (
+                        <>
+                          <option value="Lupa Check-In Saat Tiba di Lokasi Proyek">Lupa Check-In Saat Tiba di Lokasi Proyek</option>
+                          <option value="Terkendala Sinyal / Jaringan Seluler di Site">Terkendala Sinyal / Jaringan Seluler di Site</option>
+                          <option value="Kendala GPS Geofence Lokasi Lapangan">Kendala GPS Geofence Lokasi Lapangan</option>
+                          <option value="Perangkat HP Baterai Habis / Rusak">Perangkat HP Baterai Habis / Rusak</option>
+                          <option value="Kamera Selfie Eror / Perangkat Hang Saat Check-In">Kamera Selfie Eror / Perangkat Hang Saat Check-In</option>
+                          <option value="Tugas Lapangan Mendadak Sebelum Sempat Check-In">Tugas Lapangan Mendadak Sebelum Sempat Check-In</option>
+                          <option value="Lainnya">Alasan Lainnya (Jelaskan di Catatan)</option>
+                        </>
+                      ) : correctionScope === 'CHECK_OUT' ? (
+                        <>
+                          <option value="Lupa Check-Out Saat Selesai Jam Kerja / Pulang">Lupa Check-Out Saat Selesai Jam Kerja / Pulang</option>
+                          <option value="Perangkat HP Baterai Habis / Mati Saat Jam Pulang">Perangkat HP Baterai Habis / Mati Saat Jam Pulang</option>
+                          <option value="Terkendala Sinyal / Jaringan Seluler Saat Hendak Pulang">Terkendala Sinyal / Jaringan Seluler Saat Hendak Pulang</option>
+                          <option value="Kendala GPS Geofence Lokasi Saat Pulang Kerja">Kendala GPS Geofence Lokasi Saat Pulang Kerja</option>
+                          <option value="Lembur / Tugas Operasional Lapangan Hingga Larut">Lembur / Tugas Operasional Lapangan Hingga Larut</option>
+                          <option value="Lainnya">Alasan Lainnya (Jelaskan di Catatan)</option>
+                        </>
+                      ) : (
+                        <>
+                          <option value="Lupa Check-In & Check-Out Seharian">Lupa Check-In & Check-Out Seharian</option>
+                          <option value="Kendala Sinyal / Sistem Lapangan Off Seharian">Kendala Sinyal / Sistem Lapangan Off Seharian</option>
+                          <option value="Kendala GPS Geofence Lokasi Lapangan">Kendala GPS Geofence Lokasi Lapangan</option>
+                          <option value="Perangkat HP Baterai Habis / Rusak Seharian">Perangkat HP Baterai Habis / Rusak Seharian</option>
+                          <option value="Tugas Lapangan / Dinas Luar Seharian Penuh">Tugas Lapangan / Dinas Luar Seharian Penuh</option>
+                          <option value="Lainnya">Alasan Lainnya (Jelaskan di Catatan)</option>
+                        </>
+                      )}
                     </select>
                   </div>
                 </div>
@@ -2979,7 +3166,15 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
                   {newRequestType === 'KASBON'
                     ? (!kasbonAmount || kasbonAmount <= 0 ? 'Tentukan Nominal Kasbon' : !kasbonAccountNumber.trim() ? 'Isi Rekening Tujuan' : `Kirim Pengajuan Kasbon (Rp ${kasbonAmount.toLocaleString('id-ID')}) ke Finance`)
                     : newRequestType === 'ATTENDANCE_CORRECTION'
-                    ? (!correctionDate ? 'Pilih Tanggal Presensi' : !targetCheckInTime ? 'Tentukan Jam Masuk' : !newDescription.trim() ? 'Isi Alasan Koreksi' : 'Kirim Pengajuan Koreksi Absensi')
+                    ? (!correctionDate
+                        ? 'Pilih Tanggal Presensi'
+                        : (correctionScope !== 'CHECK_OUT' && !targetCheckInTime)
+                        ? 'Tentukan Jam Masuk'
+                        : (correctionScope !== 'CHECK_IN' && !targetCheckOutTime)
+                        ? 'Tentukan Jam Pulang'
+                        : !newDescription.trim()
+                        ? 'Isi Alasan Koreksi'
+                        : 'Kirim Pengajuan Koreksi Absensi')
                     : isOverQuota && !agreeUnpaidDeduction
                     ? 'Centang Konfirmasi Potong Gaji'
                     : isOffSchedule && !offScheduleReason.trim()
@@ -3294,12 +3489,24 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
                 </div>
                 <div className="grid grid-cols-2 gap-3 text-xs font-mono-code">
                   <div className="p-2.5 rounded-xl bg-white border border-teal-100">
-                    <span className="text-[10px] text-slate-400 block uppercase">Jam Masuk (Check-In)</span>
-                    <b className="text-teal-900 text-sm">{detailModalItem.targetCheckInTime ? `${detailModalItem.targetCheckInTime} WIB` : '(Tanpa Absen Masuk)'}</b>
+                    <span className="text-[10px] text-slate-400 block uppercase">
+                      {detailModalItem.correctionScope === 'CHECK_OUT' ? 'Jam Masuk (Tidak Dikoreksi)' : 'Jam Masuk (Target Koreksi)'}
+                    </span>
+                    <b className="text-teal-900 text-sm">
+                      {detailModalItem.correctionScope === 'CHECK_OUT'
+                        ? '(Tetap Jam Aktual)'
+                        : (detailModalItem.targetCheckInTime ? `${detailModalItem.targetCheckInTime} WIB` : '(Tanpa Absen Masuk)')}
+                    </b>
                   </div>
                   <div className="p-2.5 rounded-xl bg-white border border-teal-100">
-                    <span className="text-[10px] text-slate-400 block uppercase">Jam Pulang (Check-Out)</span>
-                    <b className="text-teal-900 text-sm">{detailModalItem.targetCheckOutTime ? `${detailModalItem.targetCheckOutTime} WIB` : '-'}</b>
+                    <span className="text-[10px] text-slate-400 block uppercase">
+                      {detailModalItem.correctionScope === 'CHECK_IN' ? 'Jam Pulang (Tidak Dikoreksi)' : 'Jam Pulang (Target Koreksi)'}
+                    </span>
+                    <b className="text-teal-900 text-sm">
+                      {detailModalItem.correctionScope === 'CHECK_IN'
+                        ? '(Tetap Jam Aktual)'
+                        : (detailModalItem.targetCheckOutTime ? `${detailModalItem.targetCheckOutTime} WIB` : '-')}
+                    </b>
                   </div>
                 </div>
                 <div className="text-xs pt-1 text-slate-700 flex items-center justify-between flex-wrap gap-2">
