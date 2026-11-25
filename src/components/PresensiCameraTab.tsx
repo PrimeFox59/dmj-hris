@@ -206,6 +206,8 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
   };
 
   const [logSearchQuery, setLogSearchQuery] = useState('');
+  const [isSubmittingAttendance, setIsSubmittingAttendance] = useState(false);
+  const isSubmittingRef = useRef(false);
 
   // RBAC Privacy Filter & Chronological Sorting:
   // Superuser & Admin see all workforce logs, staff users only see their own attendance records.
@@ -1419,6 +1421,7 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current) return;
 
     // 0. WAJIB GPS AKTIF: Sistem menolak presensi jika GPS mati atau belum terkunci
     if (!isGpsLocked || !coords.lat || !coords.lng) {
@@ -1458,8 +1461,11 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
     }
 
     // Telemetri Biometrik Wajah (Hanya untuk referensi & audit Tim HR - Presensi tetap tercatat dan tidak pernah ditolak):
-    let currentBioObj = biometricVerification;
-    if (currentUser.biometric?.isEnrolled && !currentBioObj) {
+    isSubmittingRef.current = true;
+    setIsSubmittingAttendance(true);
+    try {
+      let currentBioObj = biometricVerification;
+      if (currentUser.biometric?.isEnrolled && !currentBioObj) {
       setIsVerifyingBiometric(true);
       try {
         const tempCanvas = document.createElement('canvas');
@@ -1688,9 +1694,13 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
     setIsSuccessModalOpen(true);
     setIsAttendanceModalOpen(false);
     setSuccessToast(`Presensi ${isCheckIn ? 'Masuk' : 'Pulang'} berhasil dicatat! Status: ${newRecord.status}`);
-    setTimeout(() => setSuccessToast(null), 4000);
+      setTimeout(() => setSuccessToast(null), 4000);
 
-    stopCamera();
+      stopCamera();
+    } finally {
+      isSubmittingRef.current = false;
+      setIsSubmittingAttendance(false);
+    }
   };
 
   return (
@@ -2344,8 +2354,8 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
 
                   <button
                     type="submit"
-                    disabled={!isGpsLocked || isVerifyingBiometric}
-                    className={`w-full py-3.5 rounded-2xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all shadow-md ${(!isGpsLocked || isVerifyingBiometric)
+                    disabled={!isGpsLocked || isVerifyingBiometric || isSubmittingAttendance}
+                    className={`w-full py-3.5 rounded-2xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all shadow-md ${(!isGpsLocked || isVerifyingBiometric || isSubmittingAttendance)
                         ? 'bg-slate-300 text-slate-500 cursor-not-allowed shadow-none'
                         : 'bg-gradient-to-r from-[#FF6B00] via-[#FF8533] to-[#FF6B00] text-white hover:shadow-lg hover:shadow-orange-500/25 active:scale-98 cursor-pointer'
                       }`}
@@ -2354,6 +2364,11 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
                       <>
                         <div className="w-4 h-4 border-2 border-slate-500 border-t-transparent rounded-full animate-spin" />
                         <span>Memverifikasi Wajah Biometrik...</span>
+                      </>
+                    ) : isSubmittingAttendance ? (
+                      <>
+                        <div className="w-4 h-4 border-2 border-slate-500 border-t-transparent rounded-full animate-spin" />
+                        <span>Mengirim Presensi...</span>
                       </>
                     ) : (
                       <>

@@ -1207,6 +1207,9 @@ const server = http.createServer(async (req, res) => {
           body.ipAddress = clientIp;
 
           const result = saveAttendance(body);
+          if (result.deduplicated) {
+            return sendJson(200, result);
+          }
           const savedRecord = result.record || body;
 
           // Broadcast approval cleanup & replacement
@@ -1278,6 +1281,9 @@ const server = http.createServer(async (req, res) => {
         body.ipAddress = clientIp;
 
         const result = saveAttendance(body);
+        if (result.deduplicated) {
+          return sendJson(200, result);
+        }
         const savedRecord = result.record || body;
 
         // Audit Trail khusus presensi cepat Kiosk

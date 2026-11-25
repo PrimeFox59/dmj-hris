@@ -1042,10 +1042,11 @@ export function getAllData(targetUser = null) {
       ));
 
     if (isAttendanceApproval) {
-      if (item.proofAttachment) {
-        item.attendancePhotoUrl = item.attendancePhotoUrl || item.proofAttachment;
-        delete item.proofAttachment;
+      const rawAttPhoto = item.attendancePhotoUrl || item.proofAttachment;
+      if (rawAttPhoto && (rawAttPhoto.startsWith('data:') || rawAttPhoto.length > 500)) {
+        item.attendancePhotoUrl = `/api/approval/${r.id || item.id}/attachment`;
       }
+      delete item.proofAttachment;
       item.hasAttachment = false;
       delete item.attachmentUrl;
     } else {
@@ -1150,7 +1151,7 @@ export function getApprovalAttachment(id) {
     if (!row) return null;
     const item = JSON.parse(row.data_json);
     return {
-      attachment: item.proofAttachment || null,
+      attachment: item.proofAttachment || item.attendancePhotoUrl || null,
       name: item.attachmentName || 'Dokumen_Bukti_Lampiran',
       type: item.attachmentType || null
     };
@@ -1466,6 +1467,20 @@ export function saveAttendance(record) {
     try { prevData = JSON.parse(existing.data_json); } catch (e) {}
   }
 
+  // Idempotency / Deduplication Guard:
+  // Prevent accidental double/multi-tap submissions within 15 seconds from flooding audit logs & notifications
+  const nowMs = Date.now();
+  if (existing && !record.isHrCorrection) {
+    const lastSubmitMs = attType === 'CHECK_OUT' ? prevData._lastCheckoutSubmitMs : prevData._lastCheckinSubmitMs;
+    if (lastSubmitMs && (nowMs - lastSubmitMs) < 15000) {
+      return {
+        success: true,
+        deduplicated: true,
+        record: prevData
+      };
+    }
+  }
+
   let finalCheckIn = null;
   let finalCheckOut = null;
   let finalStatus = 'ON_TIME';
@@ -1747,6 +1762,9 @@ export function saveAttendance(record) {
     mergedData.checkOutLocation.inGeofence = serverInGeofence;
     if (serverInGeofence) mergedData.checkOutLocation.distanceMeters = serverDistanceMeters;
   }
+
+  if (attType === 'CHECK_IN') mergedData._lastCheckinSubmitMs = Date.now();
+  if (attType === 'CHECK_OUT') mergedData._lastCheckoutSubmitMs = Date.now();
 
   // 1. Simpan / Replace data tunggal ke tabel attendances
   db.prepare(`
