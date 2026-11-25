@@ -5587,8 +5587,21 @@ export function getAttendancesForExport(filters = {}) {
     query += ' AND department = ?';
     params.push(filters.department);
   }
+  if (filters.employeeIds) {
+    const empIds = Array.isArray(filters.employeeIds)
+      ? filters.employeeIds
+      : typeof filters.employeeIds === 'string'
+        ? filters.employeeIds.split(',').map(s => s.trim()).filter(Boolean)
+        : [];
+    if (empIds.length > 0) {
+      const placeholders = empIds.map(() => '?').join(',');
+      query += ` AND (employeeId IN (${placeholders}) OR employeeNik IN (${placeholders}))`;
+      params.push(...empIds, ...empIds);
+    }
+  }
 
-  query += ' ORDER BY date DESC, COALESCE(checkOutTime, checkInTime) DESC, checkInTime DESC';
+  // Strict Ordering Policy: Alphabetical by Employee Name, then chronologically by Date ASC, then Check-in Time ASC
+  query += ' ORDER BY employeeName COLLATE NOCASE ASC, date ASC, checkInTime ASC';
   
   const rows = db.prepare(query).all(...params);
   
@@ -5656,9 +5669,27 @@ export function getAttendancesForExport(filters = {}) {
   });
 }
 
-export function getEmployeesForExport(requestingUser = null) {
+export function getEmployeesForExport(requestingUser = null, filters = {}) {
   const db = getDatabase();
-  const rows = db.prepare('SELECT id, nik, name, email, phone, role, department, position, employmentType, joinDate, assignedProjectId, baseSalary, fixedAllowance, dailyAllowance, leaveQuota, usedLeave, bankAccount, data_json FROM employees ORDER BY name ASC;').all();
+  let query = 'SELECT id, nik, name, email, phone, role, department, position, employmentType, joinDate, assignedProjectId, baseSalary, fixedAllowance, dailyAllowance, leaveQuota, usedLeave, bankAccount, data_json FROM employees WHERE 1=1';
+  const params = [];
+
+  if (filters && filters.employeeIds) {
+    const empIds = Array.isArray(filters.employeeIds)
+      ? filters.employeeIds
+      : typeof filters.employeeIds === 'string'
+        ? filters.employeeIds.split(',').map(s => s.trim()).filter(Boolean)
+        : [];
+    if (empIds.length > 0) {
+      const placeholders = empIds.map(() => '?').join(',');
+      query += ` AND (id IN (${placeholders}) OR nik IN (${placeholders}))`;
+      params.push(...empIds, ...empIds);
+    }
+  }
+
+  // Strict Ordering: Alphabetical by Employee Name
+  query += ' ORDER BY name COLLATE NOCASE ASC;';
+  const rows = db.prepare(query).all(...params);
 
   // Strict RBAC: Check whether requesting user is authorized for financial & compensation data
   const userSystemRole = String(requestingUser?.systemRole || '').toLowerCase().trim();

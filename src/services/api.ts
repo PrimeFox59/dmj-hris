@@ -500,6 +500,7 @@ export const api = {
     endDate?: string;
     projectId?: string;
     department?: string;
+    employeeIds?: string[];
   }): Promise<{ success: boolean; table: string; count: number; rows: any[] }> {
     const res = await fetch('/api/database/export-data', {
       method: 'POST',
