@@ -1826,77 +1826,133 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
                       )}
                     </div>
 
-                    <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/90 text-xs space-y-2">
-                      <div className="flex items-start justify-between pb-2 border-b border-slate-200/60">
-                        <div>
-                          <span className="text-[10px] text-slate-400 uppercase font-mono-code font-bold block">Tipe Presensi</span>
-                          <span className="font-mono-code font-bold text-slate-900">
-                            {isMasuk ? `Absen Masuk (${selectedPhotoItem.checkInTime || '-'} WIB)` : `Absen Pulang (${selectedPhotoItem.checkOutTime || '-'} WIB)`}
+                    <div className="p-4 rounded-2xl bg-slate-50/90 border border-slate-200/90 text-xs divide-y divide-slate-200/70">
+                      {/* Header: Tipe Presensi & Karyawan */}
+                      <div className="flex items-start justify-between gap-3 pb-3">
+                        <div className="min-w-0">
+                          <span className="text-[10px] text-slate-400 uppercase font-mono-code font-semibold tracking-wider block mb-1">
+                            Tipe Presensi
                           </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold font-mono-code ${
+                              isMasuk
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                : 'bg-blue-100 text-blue-800 border border-blue-200'
+                            }`}>
+                              {isMasuk ? 'Absen Masuk' : 'Absen Pulang'}
+                            </span>
+                            <span className="font-mono-code font-bold text-slate-900">
+                              {isMasuk ? (selectedPhotoItem.checkInTime || '-') : (selectedPhotoItem.checkOutTime || '-')} WIB
+                            </span>
+                          </div>
                         </div>
-                        <div className="text-right">
-                          <span className="text-[10px] text-slate-400 uppercase font-mono-code font-bold block">Karyawan</span>
-                          <span className="font-bold text-slate-900">
-                            {selectedPhotoItem.employeeName}
+                        <div className="text-right min-w-0">
+                          <span className="text-[10px] text-slate-400 uppercase font-mono-code font-semibold tracking-wider block mb-1">
+                            Karyawan
                           </span>
-                          <span className="ml-1.5 px-1.5 py-0.2 rounded bg-indigo-50 border border-indigo-200/60 text-indigo-700 font-mono-code font-bold text-[10px]">
-                            {getLoginBadge(selectedPhotoItem)}
-                          </span>
+                          <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                            <span className="font-bold text-slate-900 truncate max-w-[180px]">
+                              {selectedPhotoItem.employeeName}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200/70 text-indigo-700 font-mono-code font-bold text-[10px] shrink-0">
+                              {getLoginBadge(selectedPhotoItem)}
+                            </span>
+                          </div>
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2 pt-1 font-mono-code text-[11px]">
+                      {/* Grid Metrik: Jarak Geofence & Work Hour */}
+                      <div className="grid grid-cols-2 gap-3 py-3">
                         <div>
-                          <span className="text-slate-400 block text-[10px]">Jarak Geofence:</span>
-                          <span className="font-bold text-slate-800">
-                            {formatDistanceKm(activeLocation?.distanceMeters)} {activeLocation?.inGeofence ? '(Dalam Area)' : '(Luar Area)'}
+                          <span className="text-[10px] text-slate-400 uppercase font-mono-code font-semibold tracking-wider block mb-0.5">
+                            Jarak Geofence
                           </span>
+                          <div className="flex items-center gap-1.5 flex-wrap font-mono-code text-[11px]">
+                            <span className="font-bold text-slate-800">
+                              {formatDistanceKm(activeLocation?.distanceMeters)}
+                            </span>
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                              activeLocation?.inGeofence
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
+                                : 'bg-amber-50 text-amber-700 border border-amber-200/70'
+                            }`}>
+                              {activeLocation?.inGeofence ? 'Dalam Area' : 'Luar Area'}
+                            </span>
+                          </div>
                         </div>
                         <div>
-                          <span className="text-slate-400 block text-[10px]">Work Hour:</span>
-                          <span className="font-bold text-slate-800">
+                          <span className="text-[10px] text-slate-400 uppercase font-mono-code font-semibold tracking-wider block mb-0.5">
+                            Work Hour
+                          </span>
+                          <span className="font-mono-code font-bold text-slate-900 text-xs">
                             {formatWorkDuration(selectedPhotoItem.checkInTime, selectedPhotoItem.checkOutTime) || '-'}
                           </span>
                         </div>
                       </div>
 
-                      <div className="pt-1">
-                        <span className="text-slate-400 block text-[10px] font-mono-code">Lokasi Presensi:</span>
-                        <span className="text-slate-600 text-[11px] leading-relaxed">
-                          {activeLocation?.address || '-'}
+                      {/* Lokasi Presensi */}
+                      <div className="py-3 space-y-1">
+                        <span className="text-[10px] text-slate-400 uppercase font-mono-code font-semibold tracking-wider block">
+                          Lokasi Presensi
                         </span>
+                        <p className="text-slate-700 text-[11px] font-medium leading-relaxed">
+                          {activeLocation?.address || '-'}
+                        </p>
                         {activeLocation?.lat && activeLocation?.lng && (
-                          <span className="text-slate-400 font-mono-code text-[10px] ml-1.5 block">
-                            (Lat {Number(activeLocation.lat).toFixed(6)}, Lng {Number(activeLocation.lng).toFixed(6)}
-                            {activeLocation.accuracy ? ` • Akurasi ±${activeLocation.accuracy}m` : ''})
-                          </span>
+                          <p className="text-slate-400 font-mono-code text-[10px]">
+                            Lat {Number(activeLocation.lat).toFixed(6)}, Lng {Number(activeLocation.lng).toFixed(6)}
+                            {activeLocation.accuracy ? ` • Akurasi ±${activeLocation.accuracy}m` : ''}
+                          </p>
                         )}
                       </div>
 
-                      {/* Proyek Presensi */}
-                      <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between text-xs">
-                        <span className="text-slate-400 font-mono-code text-[10px]">Proyek / Lokasi Absen:</span>
-                        <span className="font-bold text-slate-900 font-mono-code">
-                          {getProjectInfo(selectedPhotoItem).name} ({getProjectInfo(selectedPhotoItem).code})
+                      {/* Proyek / Lokasi Absen */}
+                      <div className="py-3 space-y-1">
+                        <span className="text-[10px] text-slate-400 uppercase font-mono-code font-semibold tracking-wider block">
+                          Proyek / Lokasi Absen
                         </span>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-slate-900 text-[11px] leading-snug">
+                            {getProjectInfo(selectedPhotoItem).name}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-700 font-mono-code font-bold text-[10px] shrink-0">
+                            {getProjectInfo(selectedPhotoItem).code}
+                          </span>
+                        </div>
                       </div>
 
-                      <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between text-xs font-mono-code">
-                        <span className="text-slate-400 text-[10px]">Status Biometrik:</span>
+                      {/* Status Biometrik */}
+                      <div className="py-3 space-y-1">
+                        <span className="text-[10px] text-slate-400 uppercase font-mono-code font-semibold tracking-wider block">
+                          Status Biometrik
+                        </span>
                         {activeBiometric?.matchScore !== undefined ? (
-                          <span
-                            className={`font-bold ${
-                              (activeBiometric?.matchScore || 0) >= 70
-                                ? 'text-emerald-700'
-                                : (activeBiometric?.matchScore || 0) >= 60
-                                ? 'text-blue-700'
-                                : 'text-rose-600'
-                            }`}
-                          >
-                            {activeBiometric.matchScore}% Match {activeBiometric?.details ? `• ${activeBiometric.details}` : ''}
-                          </span>
+                          <div className="flex items-start gap-2 flex-wrap font-mono-code text-[11px]">
+                            <span
+                              className={`px-2 py-0.5 rounded-md font-bold text-[10px] shrink-0 ${
+                                (activeBiometric?.matchScore || 0) >= 70
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : (activeBiometric?.matchScore || 0) >= 60
+                                  ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
+                              }`}
+                            >
+                              {activeBiometric.matchScore}% Match
+                            </span>
+                            {activeBiometric?.details && (
+                              <span className={`font-semibold leading-snug ${
+                                (activeBiometric?.matchScore || 0) >= 70
+                                  ? 'text-emerald-700'
+                                  : (activeBiometric?.matchScore || 0) >= 60
+                                  ? 'text-blue-700'
+                                  : 'text-rose-600'
+                              }`}>
+                                {activeBiometric.details}
+                              </span>
+                            )}
+                          </div>
                         ) : (
-                          <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 font-bold text-[10px] inline-flex items-center gap-1 shadow-2xs">
+                          <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 font-bold text-[10px] font-mono-code inline-flex items-center gap-1">
                             <AlertCircle className="w-3 h-3 text-amber-600 shrink-0" />
                             Belum Register Face (Non-Biometrik)
                           </span>
@@ -1904,9 +1960,11 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
                       </div>
 
                       {/* Catatan Presensi Saat Absen */}
-                      <div className="pt-2 border-t border-slate-200/60">
-                        <span className="text-slate-400 block text-[10px] font-mono-code mb-0.5">Catatan Saat Absen:</span>
-                        <div className="p-2 rounded-xl bg-white border border-slate-200 text-slate-800 text-xs font-semibold leading-relaxed">
+                      <div className="pt-3">
+                        <span className="text-[10px] text-slate-400 uppercase font-mono-code font-semibold tracking-wider block mb-1.5">
+                          Catatan Saat Absen
+                        </span>
+                        <div className="px-3 py-2 rounded-xl bg-white border border-slate-200/90 text-slate-700 text-xs font-medium leading-relaxed">
                           {activeNote !== '-' ? activeNote : (extractUserAttendanceNote(selectedPhotoItem).text !== '-' ? extractUserAttendanceNote(selectedPhotoItem).text : 'Tidak ada catatan tambahan')}
                         </div>
                       </div>
