@@ -44,11 +44,11 @@ try {
 // Routine zero-downtime deployment: migrations disabled to prevent overwriting live database state
 
 try {
-  execSync('pm2 reload prime-hris --update-env', { stdio: 'inherit' });
+  execSync('pm2 reload prime-hris --update-env || pm2 reload 6 --update-env', { stdio: 'inherit' });
   console.log('[POCO] PM2 prime-hris reloaded with ZERO DOWNTIME.');
 } catch (e) {
   try {
-    execSync('pm2 restart prime-hris', { stdio: 'inherit' });
+    execSync('pm2 restart prime-hris || pm2 restart 6', { stdio: 'inherit' });
     console.log('[POCO] Fallback PM2 restart executed.');
   } catch (e2) {}
 }
@@ -88,10 +88,10 @@ try {
       execSync(`ssh -T -o ConnectTimeout=5 poco "${execCommand}"`, { stdio: 'inherit' });
     } catch (eDirect) {
       console.log('[MC18] Direct SSH timed out. Falling back to VPS relay...');
-      execSync(`ssh vps "ssh -T poco \\"${execCommand}\\""`, { stdio: 'inherit' });
+      execSync(`ssh vps 'ssh -T poco "${execCommand}"'`, { stdio: 'inherit' });
     }
   } else {
-    execSync(`ssh vps "ssh -T poco \\"${execCommand}\\""`, { stdio: 'inherit' });
+    execSync(`ssh vps 'ssh -T poco "${execCommand}"'`, { stdio: 'inherit' });
   }
   console.log('[MC18] Deployment to POCO completed with exit code: 0');
 } catch (deployErr) {
