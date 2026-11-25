@@ -1,5 +1,5 @@
 # LEMBAR PENGUJIAN PENERIMAAN PENGGUNA (USER ACCEPTANCE TESTING - UAT)
-## PRIME HRIS ENTERPRISE SYSTEM (v2.4.0)
+## PRIME HRIS ENTERPRISE SYSTEM
 
 ---
 
@@ -8,119 +8,128 @@
 | Parameter | Keterangan |
 |:---|:---|
 | **Nama Sistem** | PRIME HRIS Enterprise System |
-| **Versi Aplikasi** | v2.4.0 (Edge-Cloud Hybrid Architecture) |
+| **Rilis / Status** | Production Release (November 2026) |
 | **Production URL** | [https://hris.primeprojectx.net](https://hris.primeprojectx.net) |
-| **Infrastruktur Server** | Edge Node POCO X3 NFC (Termux / SQLite / PM2) + Central VPS Hub |
-| **Tanggal Pengujian** | 10 Oktober 2026 |
-| **Lokasi Pelaksanaan** | Workshop Manyar JIIPE / Kantor PRIME Enterprise |
+| **Infrastruktur Server** | Production Edge Server (SQLite WAL + Real-Time WebSocket/SSE) & Enterprise Cloud Hub |
+| **Tanggal Pengujian** | 26 November 2026 |
 | **Lead Architect / TPM** | Galih Primananda |
-| **Penguji / Tim UAT** | Perwakilan Manajemen, HR Department & Site Operational Lead |
+| **Metode Pengujian** | Functional Black-Box & End-to-End (E2E) Lintas Role (`superuser`, `hr`, `finance`, `staff`/PM) |
 
 ---
 
 ### II. TUJUAN & RUANG LINGKUP PENGUJIAN
 
-Pengujian ini bertujuan untuk memverifikasi fungsionalitas, akurasi, dan keandalan sistem **PRIME HRIS Enterprise** secara langsung bersama pengguna (*end-user*), dengan fokus utama pada:
-1. **Arsitektur Geofence-First:** Validasi lokasi aktual GPS perangkat sebelum inisiasi pengenalan wajah biometrik maupun pembukaan kamera presensi.
-2. **Terminal Kiosk 1:N Biometrik:** Kecepatan, akurasi ZNCC Pearson Cross-Correlation, anti-spoofing kehadiran manusia, dan pencatatan otomatis Masuk/Pulang.
-3. **Presensi Mandiri Smartphone (Web Mobile):** Gerbang geofence, presensi WFO, pengajuan dinas luar/WFH, dan deteksi otomatis keterlambatan.
-4. **Monitoring Timeline Real-Time:** Normalisasi format waktu delimiter (`HH:mm:ss`), pengurutan kronologis karyawan hadir di posisi teratas, dan modal audit watermark.
-5. **Keamanan & Integritas Audit Trail:** Pencatatan log insiden penolakan geofence ke SQLite dan kestabilan transmisi edge network.
+Pengujian ini memverifikasi seluruh modul aktif pada aplikasi **PRIME HRIS Enterprise** sesuai kondisi produksi terkini:
+1. **Autentikasi, RBAC & Dashboard Terpadu:** Keamanan akses lintas role (`superuser`, `hr`, `admin`, `finance`, `staff`/PM) dan analitik ECharts.
+2. **Terminal Kiosk 1:N Biometrik & Presensi Kamera Geofence:** Validasi GPS wajib aktif, geofence kantor/proyek, anti-duplikasi submit, mode WFO/WFH/Dinas Luar, dan riwayat presensi real-time.
+3. **HR Room & Analitik Kepatuhan:** Pemantauan tren presensi dan inspeksi kartu detail bukti foto presensi.
+4. **Pusat Approval & Gantt Chart Cuti:** Alur persetujuan berjenjang (PM $\rightarrow$ HR/Finance) dan visualisasi jadwal cuti serta ekspor Excel.
+5. **Presensi Tukang Lapangan, Manajemen Proyek & Master Karyawan:** Pengelolaan personel, koordinat proyek, dan pendaftaran biometrik 4 pose.
+6. **Payroll, Kalender Kerja & Setting System:** Kalkulasi penggajian per proyek, proteksi akses slip gaji staff (10 menit), kalender kerja, serta konfigurasi WhatsApp Bot & SMTP Email.
+7. **Database & Sync, Audit Trail & Invoice:** Ekspor Excel dengan filter multi-select search user dan urutan Abjad A–Z lalu Tanggal, impor batch Excel, log audit kronologis, serta invoice digital.
 
 ---
 
 ### III. MATRIKS SKENARIO PENGUJIAN UAT
 
-#### BAGIAN A: TERMINAL KIOSK 1:N MANDIRI (`https://hris.primeprojectx.net/?tab=kiosk`)
+#### BAGIAN A: AUTENTIKASI, RBAC & DASHBOARD TERPADU
 
 | ID | Skenario Pengujian | Langkah Pengujian | Hasil yang Diharapkan | Hasil Aktual | Status |
 |:---:|:---|:---|:---|:---|:---:|
-| **A.1** | **Geofence-First Barrier (Blokir Lock-On di Luar Lokasi)** | 1. Buka Kiosk pada perangkat di luar radius geofence resmi (>350m).<br>2. Posisikan wajah di depan kamera. | Sistem mendeteksi kecocokan wajah namun **langsung memblokir proses lock-on wajah** (progress bar tetap 0%), membunyikan nada penolakan, memunculkan modal *Presensi Ditolak: Di Luar Geofence*, dan merekam log penolakan ke SQLite. | | `[ ] PASS`<br>`[ ] FAIL` |
-| **A.2** | **Kesiapan Sinyal Hardware GPS** | 1. Buka portal Kiosk saat sinyal GPS browser sedang *acquiring fix*. | Sistem menampilkan indikator *"⏳ Menunggu Sinyal GPS Terkunci..."* dan menahan verifikasi biometrik hingga koordinat satelit terkunci. | | `[ ] PASS`<br>`[ ] FAIL` |
-| **A.3** | **Presensi Wajah Berhasil (Lokasi Valid)** | 1. Berada di dalam radius resmi kantor/site proyek.<br>2. Hadapkan wajah ke kamera Kiosk. | Sistem menampilkan status *"📍 Lokasi Sesuai"*, progress bar wajah mengunci dalam ~800ms, mengambil snapshot dengan chime sukses, dan mencatat data kehadiran. | | `[ ] PASS`<br>`[ ] FAIL` |
-| **A.4** | **Deteksi Otomatis Shift Masuk vs Pulang** | 1. Lakukan presensi saat belum ada catatan hari ini.<br>2. Lakukan presensi ulang pada sore/jam pulang hari yang sama. | Presensi pertama otomatis tersimpan sebagai **MASUK (Check-In)**. Presensi kedua otomatis tercatat sebagai **PULANG (Check-Out)** tanpa menimpa jam masuk awal. | | `[ ] PASS`<br>`[ ] FAIL` |
-| **A.5** | **Executive Digital Watermark** | 1. Periksa foto hasil snapshot presensi Kiosk. | Foto dilengkapi banner audit permanen: Nama, NIK, Waktu WIB presisi, Titik Koordinat Lat/Lng, Jarak GPS, Nama Geofence, dan Status Jaringan. | | `[ ] PASS`<br>`[ ] FAIL` |
-| **A.6** | **Auto-Reset Standby 4 Detik** | 1. Selesaikan presensi di Kiosk.<br>2. Tunggu tanpa menyentuh layar. | Sistem menghitung mundur 4 detik lalu otomatis reset ke layar viewfinder standby untuk karyawan berikutnya. | | `[ ] PASS`<br>`[ ] FAIL` |
-| **A.7** | **Pencarian Karyawan Manual (Fallback)** | 1. Klik tombol "Cari Karyawan".<br>2. Ketik nama/NIK karyawan.<br>3. Pilih karyawan dan ambil foto. | Jika dalam radius geofence: foto terambil dan tersimpan. Jika di luar radius: sistem membunyikan peringatan dan memblokir presensi. | | `[ ] PASS`<br>`[ ] FAIL` |
+| **A.1** | **Login & Pemisahan Menu Berdasarkan Role (RBAC)** | 1. Login sebagai `staff`, `hr`, `finance`, dan `superuser`.<br>2. Periksa daftar menu pada Sidebar. | Menu yang tampil sesuai hak akses masing-masing role (misal: `staff` hanya melihat portal mandiri/proyek binaan, `hr` melihat HR Room & Data Karyawan, `finance` melihat Payroll & Invoice, `superuser` melihat seluruh modul). | | `[ ] PASS`<br>`[ ] FAIL` |
+| **A.2** | **Dashboard Terpadu & Portal Kinerja Saya** | 1. Buka tab Dashboard (`dashboard`).<br>2. Periksa grafik ECharts, kalender kehadiran (`AttendanceCalendarModal`), dan ringkasan performa. | Grafik dan statistik kehadiran tampil akurat tanpa error; pemuatan awal (`/api/bootstrap`) selesai cepat (< 3 detik). | | `[ ] PASS`<br>`[ ] FAIL` |
+| **A.3** | **Proteksi Akses Slip Gaji Staff (Jendela 10 Menit)** | 1. Login sebagai `staff` dan buka menu Slip Gaji.<br>2. Ajukan akses buka slip dan setujui dari akun `finance`. | Nominal gaji tersembunyi sebelum disetujui Finance, dan terbuka selama 10 menit setelah di-ACC oleh Finance. | | `[ ] PASS`<br>`[ ] FAIL` |
 
 ---
 
-#### BAGIAN B: PRESENSI MANDIRI SMARTPHONE (`https://hris.primeprojectx.net/?tab=camera`)
+#### BAGIAN B: TERMINAL KIOSK 1:N BIOMETRIK (`?tab=kiosk`)
 
 | ID | Skenario Pengujian | Langkah Pengujian | Hasil yang Diharapkan | Hasil Aktual | Status |
 |:---:|:---|:---|:---|:---|:---:|
-| **B.1** | **Proteksi Gerbang Kamera WFO (Luar Geofence)** | 1. Atur mode ke **WFO** saat perangkat berada di rumah/luar radius.<br>2. Klik tombol "Buka Kamera". | Kamera pop-up **dicegah terbuka**, berbunyi nada penolakan, dan muncul alert peringatan jarak aktual vs batas toleransi resmi. | | `[ ] PASS`<br>`[ ] FAIL` |
-| **B.2** | **Akses Kamera WFO di Lokasi Resmi** | 1. Berada di dalam area kantor atau site proyek.<br>2. Klik tombol "Buka Kamera". | Kamera pop-up terbuka normal, reticle pemandu wajah aktif, jarak GPS terverifikasi valid, dan foto dapat diambil. | | `[ ] PASS`<br>`[ ] FAIL` |
-| **B.3** | **Mode Dinas Luar Mendadak / WFH** | 1. Pilih mode **DINAS_LUAR**.<br>2. Isi rincian tujuan, klien, dan keperluan dinas.<br>3. Klik Submit Presensi. | Presensi berhasil dikirim dengan status `DINAS_LUAR_PENDING` (menunggu persetujuan atasan/HR), tanpa diblokir batas geofence kantor. | | `[ ] PASS`<br>`[ ] FAIL` |
-| **B.4** | **Deteksi Otomatis Jadwal & Keterlambatan** | 1. Lakukan presensi melewati batas toleransi jadwal proyek (misal >08:30 WIB). | Sistem otomatis menetapkan status `LATE`, menghitung jumlah menit keterlambatan, dan mewajibkan pengisian alasan keterlambatan. | | `[ ] PASS`<br>`[ ] FAIL` |
+| **B.1** | **Geofence-First Barrier (Blokir di Luar Radius)** | 1. Buka Kiosk pada perangkat di luar radius geofence resmi.<br>2. Posisikan wajah di depan kamera. | Sistem memblokir presensi, memunculkan peringatan *Di Luar Geofence*, dan mencatat log penolakan ke SQLite. | | `[ ] PASS`<br>`[ ] FAIL` |
+| **B.2** | **Presensi Wajah 1:N & Deteksi Masuk/Pulang** | 1. Berada di dalam radius geofence resmi.<br>2. Hadapkan wajah ke kamera Kiosk saat pagi dan sore hari. | Wajah dikenali otomatis, presensi pertama tercatat sebagai **Masuk**, presensi kedua tercatat sebagai **Pulang**, disertai watermark digital dan auto-reset standby. | | `[ ] PASS`<br>`[ ] FAIL` |
+| **B.3** | **Pencarian Karyawan Manual (Fallback)** | 1. Klik pencarian karyawan manual di Kiosk.<br>2. Pilih nama karyawan dan ambil foto di dalam area geofence. | Foto terambil dengan watermark dan data kehadiran tersimpan ke SQLite. | | `[ ] PASS`<br>`[ ] FAIL` |
 
 ---
 
-#### BAGIAN C: MONITORING TIMELINE KEHADIRAN REAL-TIME (`https://hris.primeprojectx.net/?tab=timeline`)
+#### BAGIAN C: PRESENSI KAMERA & GEOFENCE (`attendance`)
 
 | ID | Skenario Pengujian | Langkah Pengujian | Hasil yang Diharapkan | Hasil Aktual | Status |
 |:---:|:---|:---|:---|:---|:---:|
-| **C.1** | **Pengurutan Kronologis Teratas (Sort at Top)** | 1. Buka tab Timeline Kehadiran setelah ada karyawan yang presensi. | Karyawan yang telah presensi **otomatis berada di urutan teratas**, tersusun berurutan secara kronologis sesuai waktu kedatangan terawal. | | `[ ] PASS`<br>`[ ] FAIL` |
-| **C.2** | **Normalisasi Delimiter Waktu & Status Badge** | 1. Periksa swimlane baris karyawan yang hadir. | Jam kedatangan tampil presisi (`HH:mm:ss`), badge status hijau TEPAT WAKTU/LATE sesuai, dan teks fallback *"Belum melakukan presensi"* tidak muncul. | | `[ ] PASS`<br>`[ ] FAIL` |
-| **C.3** | **Modal Audit Rincian Kehadiran** | 1. Klik baris nama karyawan yang sudah presensi di timeline. | Terbuka modal detail audit berisi foto selfie ber-watermark resmi, alamat GPS, gateway IP, dan waktu presensi. | | `[ ] PASS`<br>`[ ] FAIL` |
+| **C.1** | **Validasi Wajib GPS Aktif & Mode WFO/WFH/Dinas Luar** | 1. Uji tombol presensi saat GPS belum terkunci.<br>2. Uji mode **WFO** (dalam & luar radius) dan **DINAS_LUAR** (isi tujuan, klien, keperluan). | Presensi ditolak jika GPS belum terkunci; WFO di luar radius mewajibkan alasan & berstatus `PENDING`; Dinas Luar tercatat dengan status `DINAS_LUAR_PENDING`. | | `[ ] PASS`<br>`[ ] FAIL` |
+| **C.2** | **Proteksi Anti-Duplikasi Submit (Submit Lock & Deduplikasi)** | 1. Ambil foto presensi dan tekan tombol *"Kirim Absen"* berulang kali secara cepat. | Tombol langsung terkunci dengan indikator *"Mengirim Presensi..."*; backend hanya mencatat 1 transaksi dan 1 log audit (tidak terjadi pengulangan `CHECKOUT_PULANG`). | | `[ ] PASS`<br>`[ ] FAIL` |
+| **C.3** | **Riwayat Log Presensi Terkini & Modal Foto Watermark** | 1. Periksa tabel *Riwayat Log Presensi Terkini* dan gunakan kolom pencarian (ID login/nama/tanggal).<br>2. Klik ikon foto masuk/pulang. | Data hari berjalan langsung muncul di urutan teratas; modal bukti foto tampil dengan watermark dan rincian lengkap. | | `[ ] PASS`<br>`[ ] FAIL` |
 
 ---
 
-#### BAGIAN D: PENGATURAN GEOFENCE & MULTI-PROYEK
+#### BAGIAN D: HR ROOM & PUSAT APPROVAL / GANTT CHART CUTI (`hr_room`, `approvals`, `leave_gantt`)
 
 | ID | Skenario Pengujian | Langkah Pengujian | Hasil yang Diharapkan | Hasil Aktual | Status |
 |:---:|:---|:---|:---|:---|:---:|
-| **D.1** | **Fleksibilitas Geofence Proyek Terkait** | 1. Karyawan ditugaskan pada Proyek JIIPE / Ciremai.<br>2. Melakukan presensi pada koordinat proyek tersebut. | Sistem otomatis memvalidasi terhadap titik koordinat proyek terkait tanpa ditolak sebagai luar kantor pusat. | | `[ ] PASS`<br>`[ ] FAIL` |
-| **D.2** | **Konfigurasi Radius & Titik Koordinat** | 1. Buka modal pengaturan Geofence.<br>2. Sesuaikan radius atau gunakan koordinat GPS perangkat.<br>3. Simpan perubahan. | Pengaturan berhasil disimpan, jarak evaluasi presensi langsung terbarui secara instan. | | `[ ] PASS`<br>`[ ] FAIL` |
+| **D.1** | **HR Room & Kartu Detail Bukti Foto Presensi** | 1. Buka tab **HR Room**.<br>2. Periksa grafik analitik ECharts dan klik salah satu rekaman foto presensi karyawan. | Grafik tren tampil normal; modal bukti foto menampilkan kartu rincian yang rapi dan sejajar (Tipe Presensi, Karyawan, Jarak Geofence, Work Hour, Lokasi, Proyek, Status Biometrik, Catatan). | | `[ ] PASS`<br>`[ ] FAIL` |
+| **D.2** | **Alur Pengajuan & Otorisasi Berjenjang** | 1. Ajukan tiket Cuti/Izin/Sakit/Koreksi Absensi dari akun karyawan.<br>2. Lakukan approval berjenjang oleh PM dan HR/Finance. | Status tiket berubah sesuai tahapan otorisasi, notifikasi real-time terkirim, dan data absensi/kuota cuti otomatis tersinkronisasi. | | `[ ] PASS`<br>`[ ] FAIL` |
+| **D.3** | **Gantt Chart Jadwal Cuti & Export Excel** | 1. Buka sub-tab **Gantt Chart Cuti**.<br>2. Filter karyawan/proyek dan klik **Export ke Excel (.xlsx)**. | Timeline Plan vs Aktual tampil sesuai rentang bulan/tahun, deteksi overlap berfungsi, dan file `.xlsx` terunduh rapi. | | `[ ] PASS`<br>`[ ] FAIL` |
 
 ---
 
-#### BAGIAN E: KEAMANAN, AUDIT TRAIL & PERFORMA EDGE
+#### BAGIAN E: PRESENSI TUKANG LAPANGAN, PROYEK & MASTER KARYAWAN (`casual_attendance`, `projects`, `users`)
 
 | ID | Skenario Pengujian | Langkah Pengujian | Hasil yang Diharapkan | Hasil Aktual | Status |
 |:---:|:---|:---|:---|:---|:---:|
-| **E.1** | **Pencatatan Audit Trail ke Database SQLite** | 1. Picu penolakan geofence pada Kiosk.<br>2. Buka modul log aktivitas sistem. | Tercatat event `KIOSK_ATTENDANCE_DENIED_GEOFENCE` dengan NIK, nama karyawan, jarak meter aktual, toleransi, dan IP address. | | `[ ] PASS`<br>`[ ] FAIL` |
-| **E.2** | **Keandalan Akses Edge Gateway POCO X3** | 1. Akses aplikasi secara simultan dari beberapa perangkat. | Aplikasi merespons cepat, stream video stabil, latensi API rendah, dan sinkronisasi SQLite konsisten. | | `[ ] PASS`<br>`[ ] FAIL` |
+| **E.1** | **Presensi Harian Tukang Lapangan & Export CSV** | 1. Buka menu **Presensi Tukang Lapangan**.<br>2. Catat kehadiran pekerja harian dengan foto lokasi proyek dan klik Export CSV. | Data kehadiran tukang tersimpan per proyek/tanggal dan file CSV harian berhasil diunduh. | | `[ ] PASS`<br>`[ ] FAIL` |
+| **E.2** | **Manajemen Proyek & Geofence Multi-Site** | 1. Buka **Manajemen Proyek & Site**.<br>2. Tambah/ubah koordinat geofence proyek, radius, serta jadwal jam kerja site. | Perubahan koordinat & jadwal kerja langsung berlaku pada validasi presensi karyawan yang ditugaskan di proyek tersebut. | | `[ ] PASS`<br>`[ ] FAIL` |
+| **E.3** | **Master Data Karyawan, Filter Excel & Biometrik 4 Pose** | 1. Buka **Master Data Karyawan**.<br>2. Uji filter kolom Excel (`ExcelColumnFilter`) dan modal pendaftaran biometrik 4 pose (`front`, `right`, `left`, `smile`). | Filter kolom berfungsi akurat; enrollment 4 pose tersimpan dan status biometrik karyawan berubah menjadi terdaftar. | | `[ ] PASS`<br>`[ ] FAIL` |
+
+---
+
+#### BAGIAN F: PAYROLL, KALENDER KERJA, SETTING SYSTEM & INVOICE (`payroll`, `work_calendar`, `system_settings`, `invoice`)
+
+| ID | Skenario Pengujian | Langkah Pengujian | Hasil yang Diharapkan | Hasil Aktual | Status |
+|:---:|:---|:---|:---|:---|:---:|
+| **F.1** | **Kalkulasi Payroll, Filter Proyek & Export CSV** | 1. Buka tab **Payroll & Proyek**.<br>2. Filter periode & proyek, periksa kalkulasi potongan/tunjangan, lalu klik Export CSV & Cetak Slip. | Nilai gaji bersih, potongan, dan komponen tunjangan terhitung akurat; CSV dan tampilan cetak slip gaji berfungsi baik. | | `[ ] PASS`<br>`[ ] FAIL` |
+| **F.2** | **Kalender Kerja & Cut-Off Presensi** | 1. Buka **Kalender Kerja & Cut-Off**.<br>2. Atur hari libur mingguan/nasional dan tanggal cut-off. | Konfigurasi tersimpan dan langsung menjadi acuan perhitungan hari kerja serta periode payroll/absensi. | | `[ ] PASS`<br>`[ ] FAIL` |
+| **F.3** | **Setting System (WhatsApp Bot & SMTP Email) & Invoice** | 1. Buka **Setting System** dan uji konfigurasi WA Gateway / SMTP Email.<br>2. Buka tab **Invoice & Tagihan Resmi** (Finance/Superuser). | Pengaturan gateway tersimpan tanpa error; halaman Invoice tampil lengkap dengan verifikasi QR. | | `[ ] PASS`<br>`[ ] FAIL` |
+
+---
+
+#### BAGIAN G: DATABASE & SYNC, AUDIT TRAIL & PERFORMA (`database_mgmt`, `audit`)
+
+| ID | Skenario Pengujian | Langkah Pengujian | Hasil yang Diharapkan | Hasil Aktual | Status |
+|:---:|:---|:---|:---|:---|:---:|
+| **G.1** | **Filter Multi-Select Search User & Export Excel Terurut** | 1. Buka **Database & Sync** $\rightarrow$ pilih **Log Presensi**.<br>2. Tentukan rentang tanggal, lalu cari & pilih beberapa user melalui **Filter User Tertentu (Multi-Select Search)**.<br>3. Klik **Unduh Data Terpilih (.xlsx)**. | Hanya data user terpilih yang terunduh; baris di dalam Excel terurut berdasarkan **Abjad Nama Karyawan (A–Z)** terlebih dahulu, lalu urut **Tanggal (Ascending)**. | | `[ ] PASS`<br>`[ ] FAIL` |
+| **G.2** | **Impor Batch Excel, Vacuum & Backup SQLite** | 1. Unduh template kosong Excel, isi data uji, lalu unggah di panel Impor Batch.<br>2. Uji tombol optimasi database (Vacuum) dan backup `.sqlite`. | Pratinjau menampilkan jumlah baris valid/update/insert sebelum disimpan; impor dan backup `.sqlite` berhasil tanpa error. | | `[ ] PASS`<br>`[ ] FAIL` |
+| **G.3** | **Audit Trail & Log Aktivitas + Export CSV** | 1. Buka tab **Audit Trail & Log**.<br>2. Uji filter pencarian, modul, role, status, dan rentang tanggal, lalu klik Export CSV. | Seluruh event sistem tercatat kronologis dengan IP address dan detail akurat; file CSV audit trail berhasil diunduh. | | `[ ] PASS`<br>`[ ] FAIL` |
 
 ---
 
 ### IV. REKAPITULASI HASIL PENGUJIAN
 
-| Kategori Pengujian | Total Skenario | Lulus (PASS) | Gagal (FAIL) | Bersyarat (CONDITIONAL) |
-|:---|:---:|:---:|:---:|:---:|
-| **Bagian A: Kiosk 1:N Biometrik** | 7 | | | |
-| **Bagian B: Presensi Mandiri Mobile** | 4 | | | |
-| **Bagian C: Timeline Kehadiran** | 3 | | | |
-| **Bagian D: Multi-Lokasi Geofence** | 2 | | | |
-| **Bagian E: Audit Trail & Keamanan** | 2 | | | |
-| **TOTAL KESELURUHAN** | **18** | | | |
+| Kategori Pengujian | Total Skenario | Lulus (PASS) | Gagal (FAIL) | Catatan |
+|:---|:---:|:---:|:---:|:---|
+| **Bagian A: Autentikasi, RBAC & Dashboard** | 3 | | | |
+| **Bagian B: Terminal Kiosk 1:N Biometrik** | 3 | | | |
+| **Bagian C: Presensi Kamera & Geofence** | 3 | | | |
+| **Bagian D: HR Room, Approval & Gantt Cuti** | 3 | | | |
+| **Bagian E: Tukang Lapangan, Proyek & Karyawan** | 3 | | | |
+| **Bagian F: Payroll, Kalender, Setting & Invoice** | 3 | | | |
+| **Bagian G: Database & Sync, Audit Trail** | 3 | | | |
+| **TOTAL KESELURUHAN** | **21** | | | |
 
 **Tingkat Kelulusan (Pass Rate):** `....... %`
 
 ---
 
-### V. KESIMPULAN & LEMBAR PENGESAHAN (SIGN-OFF)
+### V. RINGKASAN EVALUASI & STATUS PENERIMAAN SISTEM
 
-Berdasarkan hasil pengujian penerimaan pengguna (*User Acceptance Testing*) yang telah dilakukan pada hari ini:
+Berdasarkan hasil pengujian penerimaan pengguna (*User Acceptance Testing*) terhadap kondisi aktual sistem **PRIME HRIS Enterprise**:
 
-- [ ] **DITERIMA PENUH (ACCEPTED)** — Sistem memenuhi seluruh kriteria fungsional dan operasional, siap digunakan secara penuh.
-- [ ] **DITERIMA DENGAN CATATAN (ACCEPTED WITH NOTES)** — Sistem disetujui untuk digunakan dengan catatan perbaikan minor terlampir.
-- [ ] **DITOLAK / PERLU PERBAIKAN MAYOR (REJECTED)** — Sistem memerlukan perbaikan signifikan sebelum dapat diuji ulang.
+- [ ] **DITERIMA PENUH (ACCEPTED)** — Seluruh modul dan skenario pengujian berfungsi sesuai spesifikasi operasional produksi.
+- [ ] **DITERIMA DENGAN CATATAN (ACCEPTED WITH NOTES)** — Sistem siap digunakan dengan catatan penyempurnaan minor terlampir.
+- [ ] **PERLU PERBAIKAN (NEEDS REVISION)** — Terdapat temuan fungsional kritikal yang perlu ditindaklanjuti sebelum rilis penuh.
 
-#### Catatan Tambahan Penguji:
+#### Catatan Evaluasi Teknis & Operasional:
 ```text
 ____________________________________________________________________________________________________
 ____________________________________________________________________________________________________
 ____________________________________________________________________________________________________
 ```
-
----
-
-#### Tanda Tangan Persetujuan:
-
-| Perwakilan Penguji 1 (HR / Manajemen) | Perwakilan Penguji 2 (Operasional / Site) | Tim Pengembang Sistem |
-|:---:|:---:|:---:|
-| <br><br><br><br> | <br><br><br><br> | <br><br><br><br> |
-| **( __________________________ )** | **( __________________________ )** | **( Galih Primananda )** |
-| Jabatan: ......................... | Jabatan: ......................... | Jabatan: Lead Architect & TPM |
-| Tanggal: 10 Oktober 2026 | Tanggal: 10 Oktober 2026 | Tanggal: 10 Oktober 2026 |

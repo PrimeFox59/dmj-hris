@@ -1,18 +1,19 @@
 import os
-import sys
 from docx import Document
 from docx.shared import Inches, Pt, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.enum.table import WD_TABLE_ALIGNMENT, WD_ALIGN_VERTICAL
+from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
+
 
 def set_cell_shading(cell, color_hex):
     """Apply background color shading to a table cell."""
     shading_xml = f'<w:shd {nsdecls("w")} w:fill="{color_hex}"/>'
     cell._tc.get_or_add_tcPr().append(parse_xml(shading_xml))
 
-def set_cell_margins(cell, top=100, bottom=100, left=150, right=150):
+
+def set_cell_margins(cell, top=90, bottom=90, left=130, right=130):
     """Set padding for a cell in dxa (1 pt = 20 dxa)."""
     tcPr = cell._tc.get_or_add_tcPr()
     tcMar = OxmlElement('w:tcMar')
@@ -23,8 +24,9 @@ def set_cell_margins(cell, top=100, bottom=100, left=150, right=150):
         tcMar.append(node)
     tcPr.append(tcMar)
 
+
 def set_table_borders(table, color="CBD5E1", sz="4", val="single"):
-    """Apply subtle borders to table."""
+    """Apply subtle horizontal borders to table."""
     tblPr = table._tbl.tblPr
     borders_xml = f'''
     <w:tblBorders {nsdecls("w")}>
@@ -38,83 +40,141 @@ def set_table_borders(table, color="CBD5E1", sz="4", val="single"):
     '''
     tblPr.append(parse_xml(borders_xml))
 
+
+def add_page_number_fields(run):
+    """Insert dynamic PAGE / NUMPAGES fields in Word footer."""
+    fld_char1 = parse_xml(r'<w:fldChar %s w:fldCharType="begin"/>' % nsdecls('w'))
+    instr_text = parse_xml(r'<w:instrText %s xml:space="preserve"> PAGE </w:instrText>' % nsdecls('w'))
+    fld_char2 = parse_xml(r'<w:fldChar %s w:fldCharType="separate"/>' % nsdecls('w'))
+    fld_char3 = parse_xml(r'<w:fldChar %s w:fldCharType="end"/>' % nsdecls('w'))
+    run._r.append(fld_char1)
+    run._r.append(instr_text)
+    run._r.append(fld_char2)
+    run._r.append(fld_char3)
+
+
+def add_numpages_fields(run):
+    fld_char1 = parse_xml(r'<w:fldChar %s w:fldCharType="begin"/>' % nsdecls('w'))
+    instr_text = parse_xml(r'<w:instrText %s xml:space="preserve"> NUMPAGES </w:instrText>' % nsdecls('w'))
+    fld_char2 = parse_xml(r'<w:fldChar %s w:fldCharType="separate"/>' % nsdecls('w'))
+    fld_char3 = parse_xml(r'<w:fldChar %s w:fldCharType="end"/>' % nsdecls('w'))
+    run._r.append(fld_char1)
+    run._r.append(instr_text)
+    run._r.append(fld_char2)
+    run._r.append(fld_char3)
+
+
+def configure_footer(doc, color_muted):
+    """Configure canonical Prime Projectx footer with top border and dynamic pagination."""
+    for section in doc.sections:
+        footer = section.footer
+        p_foot = footer.paragraphs[0]
+        p_foot.paragraph_format.space_before = Pt(4)
+        p_foot.paragraph_format.space_after = Pt(0)
+
+        pPr = p_foot._p.get_or_add_pPr()
+        pBdr = parse_xml(f'<w:pBdr {nsdecls("w")}><w:top w:val="single" w:sz="6" w:space="4" w:color="CBD5E1"/></w:pBdr>')
+        pPr.append(pBdr)
+
+        # Tab stop at right margin (6.97 in for A4 with 0.65 in margins)
+        tabs = parse_xml(f'<w:tabs {nsdecls("w")}><w:tab w:val="right" w:pos="10036"/></w:tabs>')
+        pPr.append(tabs)
+
+        r_left = p_foot.add_run("Prime Projectx (https://primeprojectx.net)  |  PRIME HRIS Enterprise UAT Verification\tPage ")
+        r_left.font.name = 'Segoe UI'
+        r_left.font.size = Pt(7.5)
+        r_left.font.color.rgb = color_muted
+
+        r_pg = p_foot.add_run()
+        r_pg.font.name = 'Segoe UI'
+        r_pg.font.size = Pt(7.5)
+        r_pg.font.color.rgb = color_muted
+        add_page_number_fields(r_pg)
+
+        r_of = p_foot.add_run(" of ")
+        r_of.font.name = 'Segoe UI'
+        r_of.font.size = Pt(7.5)
+        r_of.font.color.rgb = color_muted
+
+        r_num = p_foot.add_run()
+        r_num.font.name = 'Segoe UI'
+        r_num.font.size = Pt(7.5)
+        r_num.font.color.rgb = color_muted
+        add_numpages_fields(r_num)
+
+
 def create_uat_document():
     doc = Document()
 
-    # 1. Page Setup (A4 Portrait, 0.65 in margins)
     for section in doc.sections:
-        section.page_width = Inches(8.27)  # A4 width
-        section.page_height = Inches(11.69) # A4 height
-        section.top_margin = Inches(0.65)
-        section.bottom_margin = Inches(0.65)
+        section.page_width = Inches(8.27)
+        section.page_height = Inches(11.69)
+        section.top_margin = Inches(0.6)
+        section.bottom_margin = Inches(0.6)
         section.left_margin = Inches(0.65)
         section.right_margin = Inches(0.65)
 
-    # Palette
     COLOR_PRIMARY = RGBColor(24, 52, 94)    # #18345E Deep Navy
     COLOR_SECONDARY = RGBColor(40, 60, 90)  # #283C5A Slate Navy
     COLOR_ACCENT = RGBColor(255, 107, 0)    # #FF6B00 Prime Orange
     COLOR_TEXT = RGBColor(34, 38, 42)       # #22262A Charcoal
-    COLOR_MUTED = RGBColor(100, 116, 139)   # #64748B Slate Muted
+    COLOR_MUTED = RGBColor(75, 85, 99)      # #4B5563 Slate Muted
 
-    # Normal Style Configuration
     normal_style = doc.styles['Normal']
     normal_style.font.name = 'Segoe UI'
-    normal_style.font.size = Pt(9.5)
+    normal_style.font.size = Pt(9)
     normal_style.font.color.rgb = COLOR_TEXT
 
-    # -------------------------------------------------------------
-    # HEADER & BRANDING BANNER
-    # -------------------------------------------------------------
+    configure_footer(doc, COLOR_MUTED)
+
+    # Header & Title
     p_header = doc.add_paragraph()
     p_header.paragraph_format.space_before = Pt(0)
     p_header.paragraph_format.space_after = Pt(2)
-    run_badge = p_header.add_run("PRIME HRIS ENTERPRISE • QUALITY ASSURANCE & ACCEPTANCE GATEWAY")
+    run_badge = p_header.add_run("PRIME HRIS ENTERPRISE  •  USER ACCEPTANCE TESTING (UAT) CHECKSHEET")
     run_badge.font.size = Pt(8.5)
     run_badge.font.bold = True
     run_badge.font.color.rgb = COLOR_ACCENT
 
     p_title = doc.add_paragraph()
-    p_title.paragraph_format.space_before = Pt(2)
+    p_title.paragraph_format.space_before = Pt(0)
     p_title.paragraph_format.space_after = Pt(2)
     run_title = p_title.add_run("LEMBAR PENGUJIAN PENERIMAAN PENGGUNA (UAT)")
-    run_title.font.size = Pt(17)
+    run_title.font.size = Pt(16)
     run_title.font.bold = True
     run_title.font.color.rgb = COLOR_PRIMARY
 
     p_sub = doc.add_paragraph()
     p_sub.paragraph_format.space_before = Pt(0)
-    p_sub.paragraph_format.space_after = Pt(12)
-    run_sub = p_sub.add_run("Sistem Informasi Sumber Daya Manusia & Terminal Biometrik v2.4.0 (Edge-Cloud Hybrid)")
-    run_sub.font.size = Pt(10)
+    p_sub.paragraph_format.space_after = Pt(10)
+    run_sub = p_sub.add_run("Verifikasi Fungsional Seluruh Modul Aktif — Production Release (November 2026)")
+    run_sub.font.size = Pt(9.5)
     run_sub.font.color.rgb = COLOR_MUTED
 
-    # -------------------------------------------------------------
-    # SECTION I: INFORMASI UMUM
-    # -------------------------------------------------------------
+    # Section I: General Info
     p_sec1 = doc.add_paragraph()
-    p_sec1.paragraph_format.space_before = Pt(6)
+    p_sec1.paragraph_format.space_before = Pt(4)
     p_sec1.paragraph_format.space_after = Pt(4)
-    run_sec1 = p_sec1.add_run("I. INFORMASI UMUM PENGUJIAN")
-    run_sec1.font.size = Pt(11)
-    run_sec1.font.bold = True
-    run_sec1.font.color.rgb = COLOR_SECONDARY
+    r_sec1 = p_sec1.add_run("I. INFORMASI UMUM PENGUJIAN")
+    r_sec1.font.size = Pt(10.5)
+    r_sec1.font.bold = True
+    r_sec1.font.color.rgb = COLOR_SECONDARY
 
-    t_info = doc.add_table(rows=4, cols=4)
+    t_info = doc.add_table(rows=3, cols=4)
     t_info.alignment = WD_TABLE_ALIGNMENT.CENTER
     set_table_borders(t_info, "CBD5E1", "4")
 
     info_data = [
-        [("Nama Sistem:", True), ("PRIME HRIS Enterprise v2.4.0", False), ("Tanggal UAT:", True), ("10 Oktober 2026", False)],
-        [("Production Gateway:", True), ("https://hris.primeprojectx.net", False), ("Lokasi Pengujian:", True), ("Workshop JIIPE / Office Hub", False)],
-        [("Infrastruktur:", True), ("POCO X3 Edge Node + VPS Hub", False), ("Lead Architect / TPM:", True), ("Galih Primananda", False)],
-        [("Metode Pengujian:", True), ("Live Functional Black-Box & E2E", False), ("Penguji (User/HR):", True), ("Perwakilan HR & Operasional", False)],
+        [("Nama Sistem:", True), ("PRIME HRIS Enterprise System", False), ("Tanggal Pengujian:", True), ("26 November 2026", False)],
+        [("Production URL:", True), ("https://hris.primeprojectx.net", False), ("Lead Architect / TPM:", True), ("Galih Primananda", False)],
+        [("Infrastruktur:", True), ("Production Edge Server & Cloud Hub", False), ("Metode Pengujian:", True), ("Black-Box & E2E Lintas Role", False)],
     ]
-
+    info_widths = [Inches(1.3), Inches(2.25), Inches(1.45), Inches(1.97)]
     for r_idx, row in enumerate(info_data):
         for c_idx, (text, is_bold) in enumerate(row):
             cell = t_info.cell(r_idx, c_idx)
-            set_cell_margins(cell, top=70, bottom=70, left=100, right=100)
+            cell.width = info_widths[c_idx]
+            set_cell_margins(cell, top=60, bottom=60, left=90, right=90)
             if is_bold:
                 set_cell_shading(cell, "F1F5F9")
             p = cell.paragraphs[0]
@@ -123,395 +183,242 @@ def create_uat_document():
             r = p.add_run(text)
             r.font.size = Pt(8.5)
             r.font.bold = is_bold
-            if is_bold:
-                r.font.color.rgb = COLOR_PRIMARY
+            r.font.color.rgb = COLOR_PRIMARY if is_bold else COLOR_TEXT
 
-    # -------------------------------------------------------------
-    # SECTION II: TUJUAN DAN RUANG LINGKUP
-    # -------------------------------------------------------------
+    # Section II: Scope
     p_sec2 = doc.add_paragraph()
     p_sec2.paragraph_format.space_before = Pt(10)
     p_sec2.paragraph_format.space_after = Pt(4)
-    run_sec2 = p_sec2.add_run("II. TUJUAN & RUANG LINGKUP VALIDASI")
-    run_sec2.font.size = Pt(11)
-    run_sec2.font.bold = True
-    run_sec2.font.color.rgb = COLOR_SECONDARY
+    r_sec2 = p_sec2.add_run("II. RUANG LINGKUP MODUL AKTUAL")
+    r_sec2.font.size = Pt(10.5)
+    r_sec2.font.bold = True
+    r_sec2.font.color.rgb = COLOR_SECONDARY
 
-    p_desc = doc.add_paragraph()
-    p_desc.paragraph_format.space_before = Pt(0)
-    p_desc.paragraph_format.space_after = Pt(8)
-    p_desc.add_run(
-        "Pengujian User Acceptance Testing (UAT) ini difokuskan pada validasi fungsionalitas mutakhir sistem PRIME HRIS "
-        "yang mencakup: (1) Arsitektur Geofence-First pada Kiosk 1:N dan Presensi Mandiri Smartphone, (2) Pengenalan Wajah Otomatis "
-        "ZNCC Pearson Cross-Correlation, (3) Normalisasi Delimiter Waktu & Pengurutan Kronologis Timeline Kehadiran, (4) Deteksi "
-        "Otomatis Shift Masuk/Pulang dan Status Keterlambatan, serta (5) Integritas Audit Trail SQLite pada server edge."
+    p_scope = doc.add_paragraph()
+    p_scope.paragraph_format.space_before = Pt(0)
+    p_scope.paragraph_format.space_after = Pt(8)
+    r_scope = p_scope.add_run(
+        "Dokumen ini hanya mencakup modul dan fitur yang aktif pada sistem produksi saat ini: "
+        "Autentikasi & RBAC (superuser, hr, admin, finance, staff/PM), Dashboard & Portal Kinerja Saya, "
+        "Terminal Kiosk 1:N Biometrik, Presensi Kamera & Geofence, HR Room, Pusat Approval & Gantt Chart Cuti, "
+        "Presensi Tukang Lapangan, Manajemen Proyek & Site, Master Data Karyawan & Biometrik 4 Pose, "
+        "Payroll & Slip Gaji, Kalender Kerja & Cut-Off, Database & Sync (Multi-Select Search Export & Impor Excel), "
+        "Setting System (WhatsApp & SMTP), Audit Trail, serta Invoice."
     )
+    r_scope.font.size = Pt(8.5)
+    r_scope.font.color.rgb = COLOR_TEXT
 
-    # -------------------------------------------------------------
-    # SECTION III: MATRIKS PENGUJIAN (BAGIAN A S/D E)
-    # -------------------------------------------------------------
+    # Section III: Test Matrix
     p_sec3 = doc.add_paragraph()
-    p_sec3.paragraph_format.space_before = Pt(10)
+    p_sec3.paragraph_format.space_before = Pt(6)
     p_sec3.paragraph_format.space_after = Pt(4)
-    run_sec3 = p_sec3.add_run("III. MATRIKS SKENARIO PENGUJIAN UAT (18 SKENARIO)")
-    run_sec3.font.size = Pt(11)
-    run_sec3.font.bold = True
-    run_sec3.font.color.rgb = COLOR_SECONDARY
+    r_sec3 = p_sec3.add_run("III. MATRIKS SKENARIO PENGUJIAN UAT")
+    r_sec3.font.size = Pt(10.5)
+    r_sec3.font.bold = True
+    r_sec3.font.color.rgb = COLOR_SECONDARY
 
-    modules = [
-        {
-            "category": "BAGIAN A: TERMINAL KIOSK 1:N MANDIRI (https://hris.primeprojectx.net/?tab=kiosk)",
-            "items": [
-                ("A.1", "Geofence-First Barrier (Blokir Lock-On Luar Lokasi)",
-                 "Buka Kiosk pada perangkat di luar radius geofence (>350m) lalu hadapkan wajah ke kamera.",
-                 "Sistem mendeteksi wajah tapi LANGSUNG MEMBLOKIR lock-on wajah (progress 0%), membunyikan tone peringatan, menampilkan modal penolakan, dan merekam log SQLite."),
-                ("A.2", "Kesiapan Sinyal Hardware GPS",
-                 "Buka Kiosk saat sinyal GPS browser masih proses acquiring.",
-                 "Sistem menampilkan status '⏳ Menunggu Sinyal GPS Terkunci...' dan menahan verifikasi wajah hingga koordinat satelit terkunci."),
-                ("A.3", "Presensi Wajah Berhasil (Lokasi Valid)",
-                 "Berada di dalam area geofence kantor/site, hadapkan wajah ke kamera Kiosk.",
-                 "Sistem menampilkan '📍 Lokasi Sesuai', progress wajah mengunci dalam ~800ms, mengambil snapshot dengan chime sukses, dan data tersimpan."),
-                ("A.4", "Deteksi Otomatis Shift Masuk vs Pulang",
-                 "Presensi pagi hari (pertama kali), lalu presensi lagi pada sore/jam pulang.",
-                 "Presensi pertama otomatis tercatat MASUK (Check-In). Presensi kedua otomatis tercatat PULANG (Check-Out) tanpa menimpa jam masuk awal."),
-                ("A.5", "Executive Digital Watermark Permanen",
-                 "Periksa foto hasil snapshot presensi Kiosk.",
-                 "Terpatri banner audit permanen: Nama, NIK, Waktu WIB presisi, Koordinat Lat/Lng, Jarak GPS, Nama Geofence, dan Status Jaringan."),
-                ("A.6", "Auto-Reset Standby 4 Detik",
-                 "Selesaikan presensi di Kiosk lalu tunggu tanpa menyentuh layar.",
-                 "Hitung mundur 4 detik berjalan lalu layar otomatis kembali bersih ke mode viewfinder standby untuk karyawan berikutnya."),
-                ("A.7", "Pencarian Karyawan Manual (Fallback)",
-                 "Klik 'Cari Karyawan', cari nama/NIK karyawan belum daftar wajah, ambil foto.",
-                 "Jika dalam geofence: foto terambil dan tersimpan. Jika di luar geofence: muncul peringatan penolakan geofence.")
-            ]
-        },
-        {
-            "category": "BAGIAN B: PRESENSI MANDIRI SMARTPHONE (https://hris.primeprojectx.net/?tab=camera)",
-            "items": [
-                ("B.1", "Proteksi Gerbang Kamera WFO (Luar Geofence)",
-                 "Pilih mode WFO saat posisi di luar radius geofence resmi, klik tombol 'Buka Kamera'.",
-                 "Kamera DICEGAH TERBUKA, berbunyi nada penolakan, dan muncul peringatan bahwa lokasi aktual berada di luar radius resmi."),
-                ("B.2", "Akses Kamera WFO di Lokasi Resmi",
-                 "Berada di dalam area kantor / site proyek yang ditugaskan, klik 'Buka Kamera'.",
-                 "Kamera pop-up terbuka normal, bingkai reticle pemandu wajah aktif, jarak GPS valid, dan foto dapat diambil."),
-                ("B.3", "Pengajuan Mode Dinas Luar Mendadak",
-                 "Pilih mode DINAS_LUAR, isi form tujuan, klien, dan keperluan, klik submit.",
-                 "Presensi berhasil terkirim dengan status DINAS_LUAR_PENDING (menunggu persetujuan HR), tanpa terblokir batas geofence kantor."),
-                ("B.4", "Deteksi Otomatis Jadwal & Keterlambatan",
-                 "Lakukan presensi melewati batas toleransi jadwal proyek (misal >08:30 WIB).",
-                 "Sistem otomatis menetapkan status LATE, menghitung menit keterlambatan, dan mewajibkan pengisian alasan keterlambatan.")
-            ]
-        },
-        {
-            "category": "BAGIAN C: MONITORING TIMELINE KEHADIRAN (https://hris.primeprojectx.net/?tab=timeline)",
-            "items": [
-                ("C.1", "Pengurutan Kronologis Teratas (Sort at Top)",
-                 "Buka tab Timeline setelah ada karyawan yang melakukan presensi hari ini.",
-                 "Karyawan yang sudah presensi OTOMATIS TAMPIL DI BARIS PALING ATAS berurutan sesuai jam kedatangan terawal."),
-                ("C.2", "Normalisasi Delimiter Waktu & Status Badge",
-                 "Periksa swimlane baris karyawan yang sudah presensi.",
-                 "Waktu tampil presisi (HH:mm:ss), pin waktu aktif hijau, dan teks fallback 'Belum melakukan presensi' tidak muncul."),
-                ("C.3", "Modal Audit Rincian Kehadiran",
-                 "Klik baris nama karyawan yang sudah presensi pada timeline.",
-                 "Terbuka modal detail audit lengkap dengan foto selfie ber-watermark, jam presensi, titik peta, dan IP gateway.")
-            ]
-        },
-        {
-            "category": "BAGIAN D: PENGATURAN GEOFENCE & MULTI-PROYEK",
-            "items": [
-                ("D.1", "Fleksibilitas Geofence Proyek Terkait",
-                 "Karyawan ditugaskan ke Proyek JIIPE / Ciremai, presensi di koordinat proyek.",
-                 "Sistem memvalidasi terhadap titik proyek tersebut tanpa dianggap berada di luar kantor pusat."),
-                ("D.2", "Konfigurasi Radius & Koordinat",
-                 "Buka modal pengaturan Geofence, ubah radius atau salin GPS HP, simpan.",
-                 "Perubahan tersimpan ke server dan evaluasi jarak presensi langsung terbarui secara instan.")
-            ]
-        },
-        {
-            "category": "BAGIAN E: INTEGRITAS AUDIT TRAIL & PERFORMA EDGE",
-            "items": [
-                ("E.1", "Audit Trail Penolakan ke Basis Data SQLite",
-                 "Picu penolakan geofence pada Kiosk, lalu periksa log audit admin.",
-                 "Event KIOSK_ATTENDANCE_DENIED_GEOFENCE terekam lengkap dengan NIK, nama, jarak aktual, toleransi, dan IP address."),
-                ("E.2", "Keandalan Edge Server POCO X3 NFC",
-                 "Akses portal dari beberapa smartphone/PC secara simultan.",
-                 "Portal merespons cepat (<1 detik), stream kamera lancar, dan sinkronisasi basis data SQLite berjalan mulus.")
-            ]
-        }
+    sections = [
+        ("BAGIAN A: AUTENTIKASI, RBAC & DASHBOARD TERPADU", [
+            ("A.1", "Login & Pemisahan Menu (RBAC)", "Login sebagai staff, hr, finance, dan superuser; periksa menu Sidebar.", "Menu tampil sesuai hak akses masing-masing role tanpa kebocoran modul."),
+            ("A.2", "Dashboard & Portal Kinerja Saya", "Buka tab Dashboard; cek grafik ECharts, kalender kehadiran & performa.", "Grafik dan statistik tampil akurat; pemuatan awal (/api/bootstrap) cepat (< 3 detik)."),
+            ("A.3", "Proteksi Slip Gaji Staff (10 Menit)", "Ajukan akses buka slip dari akun staff lalu setujui dari akun finance.", "Nominal gaji tersembunyi sebelum ACC dan terbuka selama 10 menit setelah disetujui Finance."),
+        ]),
+        ("BAGIAN B: TERMINAL KIOSK 1:N BIOMETRIK (?tab=kiosk)", [
+            ("B.1", "Geofence-First Barrier (Luar Radius)", "Buka Kiosk di luar radius geofence resmi dan arahkan wajah ke kamera.", "Sistem memblokir presensi, memunculkan modal penolakan geofence, dan mencatat log."),
+            ("B.2", "Presensi Wajah 1:N & Masuk/Pulang", "Arahkan wajah ke kamera Kiosk di dalam area geofence pagi & sore hari.", "Wajah dikenali otomatis; presensi 1 = Masuk, presensi 2 = Pulang dengan watermark & auto-reset."),
+            ("B.3", "Pencarian Karyawan Manual (Fallback)", "Gunakan pencarian manual karyawan di Kiosk dan ambil foto dalam geofence.", "Foto ber-watermark terambil dan data kehadiran tersimpan ke database SQLite."),
+        ]),
+        ("BAGIAN C: PRESENSI KAMERA & GEOFENCE (attendance)", [
+            ("C.1", "Wajib GPS & Mode WFO/WFH/Dinas Luar", "Uji presensi saat GPS belum terkunci, mode WFO (dalam/luar radius), dan DINAS_LUAR.", "Presensi ditolak jika GPS mati; WFO luar radius wajib alasan (PENDING); Dinas Luar berstatus DINAS_LUAR_PENDING."),
+            ("C.2", "Anti-Duplikasi Submit & Deduplikasi", "Klik tombol 'Kirim Absen' berulang kali secara cepat saat mengirim presensi.", "Tombol terkunci ('Mengirim Presensi...'); backend hanya mencatat 1 transaksi & 1 audit log."),
+            ("C.3", "Riwayat Log Presensi & Foto Watermark", "Cek tabel Riwayat Log Presensi Terkini, uji kolom pencarian & buka modal foto.", "Data hari berjalan langsung tampil teratas; modal foto menampilkan watermark & rincian valid."),
+        ]),
+        ("BAGIAN D: HR ROOM, APPROVAL & GANTT CHART CUTI (hr_room, approvals, leave_gantt)", [
+            ("D.1", "HR Room & Kartu Detail Foto Presensi", "Buka HR Room, cek analitik ECharts & klik salah satu foto bukti presensi.", "Grafik tampil normal; kartu detail (Tipe, Karyawan, Geofence, Work Hour, Lokasi, Proyek, Biometrik, Catatan) rapi."),
+            ("D.2", "Alur Pengajuan & Otorisasi Berjenjang", "Ajukan cuti/izin/sakit/koreksi absensi lalu lakukan approval berjenjang PM -> HR/Finance.", "Status tiket berubah sesuai tahapan, notifikasi terkirim, dan kuota cuti/absensi tersinkronisasi."),
+            ("D.3", "Gantt Chart Cuti & Export Excel", "Buka sub-tab Gantt Chart Cuti, filter karyawan/proyek, klik Export ke Excel (.xlsx).", "Timeline Plan vs Aktual tampil akurat, deteksi overlap aktif, dan file .xlsx terunduh rapi."),
+        ]),
+        ("BAGIAN E: TUKANG LAPANGAN, PROYEK & MASTER KARYAWAN (casual_attendance, projects, users)", [
+            ("E.1", "Presensi Tukang Lapangan & Export CSV", "Catat kehadiran harian pekerja lepas dengan foto lokasi proyek dan klik Export CSV.", "Data presensi tukang tersimpan per proyek/tanggal dan file CSV harian terunduh."),
+            ("E.2", "Manajemen Proyek & Geofence Multi-Site", "Tambah/ubah koordinat geofence proyek, radius, serta jadwal kerja site.", "Perubahan langsung berlaku pada validasi geofence dan jadwal karyawan proyek terkait."),
+            ("E.3", "Master Karyawan, Filter & Biometrik 4 Pose", "Uji filter kolom Excel pada Master Karyawan dan daftarkan biometrik 4 pose wajah.", "Filter kolom berfungsi akurat; enrollment 4 pose (front/right/left/smile) tersimpan."),
+        ]),
+        ("BAGIAN F: PAYROLL, KALENDER KERJA, SETTING SYSTEM & INVOICE", [
+            ("F.1", "Kalkulasi Payroll & Export CSV / Slip", "Filter periode & proyek di Payroll, cek potongan/tunjangan, lalu Export CSV & Cetak Slip.", "Perhitungan gaji bersih & komponen tunjangan akurat; CSV dan cetak slip berfungsi baik."),
+            ("F.2", "Kalender Kerja & Cut-Off Presensi", "Atur hari libur mingguan/nasional dan tanggal cut-off pada Kalender Kerja.", "Konfigurasi tersimpan dan langsung menjadi acuan perhitungan hari kerja & payroll."),
+            ("F.3", "Setting System (WA/SMTP) & Invoice", "Cek konfigurasi WhatsApp Gateway / SMTP di Setting System dan buka tab Invoice.", "Konfigurasi gateway tersimpan; halaman Invoice digital tampil lengkap dengan QR verifikasi."),
+        ]),
+        ("BAGIAN G: DATABASE & SYNC, AUDIT TRAIL & PERFORMA (database_mgmt, audit)", [
+            ("G.1", "Multi-Select User & Export Excel Terurut", "Di Database & Sync (Log Presensi), pilih rentang tanggal + beberapa user via Multi-Select Search, lalu unduh Excel.", "Hanya user terpilih yang terunduh; baris terurut Abjad Nama Karyawan (A-Z) lalu Tanggal (Ascending)."),
+            ("G.2", "Impor Batch Excel, Vacuum & Backup DB", "Unduh template kosong, unggah Excel di Impor Batch, uji tombol Vacuum & Backup .sqlite.", "Pratinjau menampilkan jumlah update/insert valid; impor dan unduh backup .sqlite berhasil."),
+            ("G.3", "Audit Trail & Log Aktivitas + Export CSV", "Buka Audit Trail, uji filter pencarian/modul/role/status/tanggal, dan klik Export CSV.", "Seluruh event sistem tercatat kronologis beserta IP address; file CSV audit trail terunduh."),
+        ]),
     ]
 
-    for mod in modules:
-        p_mod = doc.add_paragraph()
-        p_mod.paragraph_format.space_before = Pt(8)
-        p_mod.paragraph_format.space_after = Pt(2)
-        r_mod = p_mod.add_run(mod["category"])
-        r_mod.font.size = Pt(9.5)
-        r_mod.font.bold = True
-        r_mod.font.color.rgb = COLOR_PRIMARY
+    col_widths = [Inches(0.5), Inches(1.5), Inches(1.85), Inches(1.85), Inches(0.65), Inches(0.62)]
+    headers = ["ID", "Skenario Pengujian", "Langkah Pengujian", "Hasil yang Diharapkan", "Aktual", "Status"]
 
-        t_mod = doc.add_table(rows=len(mod["items"]) + 1, cols=5)
-        t_mod.alignment = WD_TABLE_ALIGNMENT.CENTER
-        set_table_borders(t_mod, "CBD5E1", "4")
+    for sec_title, rows in sections:
+        p_subsec = doc.add_paragraph()
+        p_subsec.paragraph_format.space_before = Pt(8)
+        p_subsec.paragraph_format.space_after = Pt(3)
+        p_subsec.paragraph_format.keep_with_next = True
+        r_ss = p_subsec.add_run(sec_title)
+        r_ss.font.size = Pt(9)
+        r_ss.font.bold = True
+        r_ss.font.color.rgb = COLOR_PRIMARY
 
-        # Header Table
-        headers = ["No", "Skenario Pengujian", "Langkah Pengujian", "Hasil yang Diharapkan", "Status UAT"]
-        col_widths = [Inches(0.5), Inches(1.8), Inches(2.2), Inches(2.5), Inches(0.97)]
+        table = doc.add_table(rows=1 + len(rows), cols=6)
+        table.alignment = WD_TABLE_ALIGNMENT.CENTER
+        set_table_borders(table, "CBD5E1", "4")
+
+        # Repeat header row across pages
+        trPr = table.rows[0]._tr.get_or_add_trPr()
+        trPr.append(parse_xml(f'<w:tblHeader {nsdecls("w")}/>'))
 
         for c_idx, h_text in enumerate(headers):
-            cell = t_mod.cell(0, c_idx)
+            cell = table.cell(0, c_idx)
             cell.width = col_widths[c_idx]
             set_cell_shading(cell, "18345E")
-            set_cell_margins(cell, top=80, bottom=80, left=90, right=90)
+            set_cell_margins(cell, top=60, bottom=60, left=70, right=70)
             p = cell.paragraphs[0]
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER if c_idx in (0, 4, 5) else WD_ALIGN_PARAGRAPH.LEFT
             p.paragraph_format.space_before = Pt(0)
             p.paragraph_format.space_after = Pt(0)
-            if c_idx in [0, 4]:
-                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
             r = p.add_run(h_text)
-            r.font.size = Pt(8.5)
+            r.font.size = Pt(7.5)
             r.font.bold = True
             r.font.color.rgb = RGBColor(255, 255, 255)
 
-        # Rows
-        for r_idx, (t_no, t_title, t_steps, t_expect) in enumerate(mod["items"], start=1):
-            bg_color = "F8FAFC" if r_idx % 2 == 1 else "FFFFFF"
-            row_cells = t_mod.rows[r_idx].cells
-            
-            # Widths
-            for c_idx, w in enumerate(col_widths):
-                row_cells[c_idx].width = w
+        for r_idx, row_vals in enumerate(rows, start=1):
+            trPr_row = table.rows[r_idx]._tr.get_or_add_trPr()
+            trPr_row.append(parse_xml(f'<w:cantSplit {nsdecls("w")}/>'))
+            row_full = list(row_vals) + ["", "[ ] PASS\n[ ] FAIL"]
+            for c_idx, val in enumerate(row_full):
+                cell = table.cell(r_idx, c_idx)
+                cell.width = col_widths[c_idx]
+                if r_idx % 2 == 0:
+                    set_cell_shading(cell, "F8FAFC")
+                set_cell_margins(cell, top=55, bottom=55, left=70, right=70)
+                p = cell.paragraphs[0]
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER if c_idx in (0, 5) else WD_ALIGN_PARAGRAPH.LEFT
+                p.paragraph_format.space_before = Pt(0)
+                p.paragraph_format.space_after = Pt(0)
+                r = p.add_run(val)
+                r.font.size = Pt(7.5)
+                if c_idx in (0, 1):
+                    r.font.bold = True
+                    r.font.color.rgb = COLOR_PRIMARY if c_idx == 0 else COLOR_TEXT
+                elif c_idx == 5:
+                    r.font.bold = True
+                    r.font.size = Pt(7)
 
-            # Col 0: No
-            set_cell_shading(row_cells[0], bg_color)
-            set_cell_margins(row_cells[0], top=60, bottom=60, left=70, right=70)
-            p0 = row_cells[0].paragraphs[0]
-            p0.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            p0.paragraph_format.space_before = Pt(0)
-            p0.paragraph_format.space_after = Pt(0)
-            r0 = p0.add_run(t_no)
-            r0.font.size = Pt(8.5)
-            r0.font.bold = True
-            r0.font.color.rgb = COLOR_PRIMARY
-
-            # Col 1: Skenario
-            set_cell_shading(row_cells[1], bg_color)
-            set_cell_margins(row_cells[1], top=60, bottom=60, left=70, right=70)
-            p1 = row_cells[1].paragraphs[0]
-            p1.paragraph_format.space_before = Pt(0)
-            p1.paragraph_format.space_after = Pt(0)
-            r1 = p1.add_run(t_title)
-            r1.font.size = Pt(8.5)
-            r1.font.bold = True
-            r1.font.color.rgb = COLOR_TEXT
-
-            # Col 2: Langkah
-            set_cell_shading(row_cells[2], bg_color)
-            set_cell_margins(row_cells[2], top=60, bottom=60, left=70, right=70)
-            p2 = row_cells[2].paragraphs[0]
-            p2.paragraph_format.space_before = Pt(0)
-            p2.paragraph_format.space_after = Pt(0)
-            r2 = p2.add_run(t_steps)
-            r2.font.size = Pt(8)
-            r2.font.color.rgb = COLOR_TEXT
-
-            # Col 3: Harapan
-            set_cell_shading(row_cells[3], bg_color)
-            set_cell_margins(row_cells[3], top=60, bottom=60, left=70, right=70)
-            p3 = row_cells[3].paragraphs[0]
-            p3.paragraph_format.space_before = Pt(0)
-            p3.paragraph_format.space_after = Pt(0)
-            r3 = p3.add_run(t_expect)
-            r3.font.size = Pt(8)
-            r3.font.color.rgb = COLOR_TEXT
-
-            # Col 4: Checkbox PASS / FAIL
-            set_cell_shading(row_cells[4], bg_color)
-            set_cell_margins(row_cells[4], top=60, bottom=60, left=60, right=60)
-            p4 = row_cells[4].paragraphs[0]
-            p4.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            p4.paragraph_format.space_before = Pt(0)
-            p4.paragraph_format.space_after = Pt(0)
-            r4a = p4.add_run("[  ] PASS\n")
-            r4a.font.size = Pt(7.5)
-            r4a.font.bold = True
-            r4a.font.color.rgb = RGBColor(16, 149, 107) # Green
-            r4b = p4.add_run("[  ] FAIL")
-            r4b.font.size = Pt(7.5)
-            r4b.font.bold = True
-            r4b.font.color.rgb = RGBColor(225, 29, 72)  # Red
-
-    # -------------------------------------------------------------
-    # SECTION IV: REKAPITULASI HASIL
-    # -------------------------------------------------------------
-    doc.add_page_break()
-
+    # Section IV: Recapitulation
     p_sec4 = doc.add_paragraph()
-    p_sec4.paragraph_format.space_before = Pt(4)
+    p_sec4.paragraph_format.space_before = Pt(12)
     p_sec4.paragraph_format.space_after = Pt(4)
-    run_sec4 = p_sec4.add_run("IV. REKAPITULASI HASIL PENGUJIAN UAT")
-    run_sec4.font.size = Pt(11)
-    run_sec4.font.bold = True
-    run_sec4.font.color.rgb = COLOR_SECONDARY
+    p_sec4.paragraph_format.keep_with_next = True
+    r_sec4 = p_sec4.add_run("IV. REKAPITULASI HASIL PENGUJIAN")
+    r_sec4.font.size = Pt(10.5)
+    r_sec4.font.bold = True
+    r_sec4.font.color.rgb = COLOR_SECONDARY
 
-    t_rekap = doc.add_table(rows=7, cols=5)
-    t_rekap.alignment = WD_TABLE_ALIGNMENT.CENTER
-    set_table_borders(t_rekap, "CBD5E1", "4")
+    recap_rows = [
+        ("Bagian A: Autentikasi, RBAC & Dashboard", "3", "", "", ""),
+        ("Bagian B: Terminal Kiosk 1:N Biometrik", "3", "", "", ""),
+        ("Bagian C: Presensi Kamera & Geofence", "3", "", "", ""),
+        ("Bagian D: HR Room, Approval & Gantt Cuti", "3", "", "", ""),
+        ("Bagian E: Tukang Lapangan, Proyek & Karyawan", "3", "", "", ""),
+        ("Bagian F: Payroll, Kalender, Setting & Invoice", "3", "", "", ""),
+        ("Bagian G: Database & Sync, Audit Trail", "3", "", "", ""),
+        ("TOTAL KESELURUHAN", "21", "", "", ""),
+    ]
+    recap_widths = [Inches(3.27), Inches(0.9), Inches(0.8), Inches(0.8), Inches(1.2)]
+    recap_headers = ["Kategori Pengujian", "Total Skenario", "PASS", "FAIL", "Catatan"]
 
-    rekap_headers = ["Kategori Modul Sistem", "Total Item", "Lulus (PASS)", "Gagal (FAIL)", "Catatan / Pending"]
-    rekap_col_widths = [Inches(3.2), Inches(1.1), Inches(1.2), Inches(1.2), Inches(1.27)]
+    t_recap = doc.add_table(rows=1 + len(recap_rows), cols=5)
+    t_recap.alignment = WD_TABLE_ALIGNMENT.CENTER
+    set_table_borders(t_recap, "CBD5E1", "4")
 
-    for c_idx, h_text in enumerate(rekap_headers):
-        cell = t_rekap.cell(0, c_idx)
-        cell.width = rekap_col_widths[c_idx]
-        set_cell_shading(cell, "283C5A")
-        set_cell_margins(cell, top=70, bottom=70, left=80, right=80)
+    for c_idx, h_text in enumerate(recap_headers):
+        cell = t_recap.cell(0, c_idx)
+        cell.width = recap_widths[c_idx]
+        set_cell_shading(cell, "18345E")
+        set_cell_margins(cell, top=60, bottom=60, left=80, right=80)
         p = cell.paragraphs[0]
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER if c_idx in (1, 2, 3) else WD_ALIGN_PARAGRAPH.LEFT
         p.paragraph_format.space_before = Pt(0)
         p.paragraph_format.space_after = Pt(0)
-        if c_idx >= 1:
-            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         r = p.add_run(h_text)
-        r.font.size = Pt(8.5)
+        r.font.size = Pt(8)
         r.font.bold = True
         r.font.color.rgb = RGBColor(255, 255, 255)
 
-    rekap_data = [
-        ("Bagian A: Terminal Kiosk 1:N Mandiri", "7", "", "", ""),
-        ("Bagian B: Presensi Mandiri Smartphone (Web Mobile)", "4", "", "", ""),
-        ("Bagian C: Monitoring Timeline Kehadiran Real-Time", "3", "", "", ""),
-        ("Bagian D: Pengaturan Geofence & Multi-Proyek", "2", "", "", ""),
-        ("Bagian E: Integritas Audit Trail & Keandalan Edge", "2", "", "", ""),
-        ("TOTAL KESELURUHAN SKENARIO", "18", "", "", ""),
-    ]
-
-    for r_idx, row in enumerate(rekap_data, start=1):
-        is_total = (r_idx == 6)
-        bg = "F1F5F9" if is_total else ("F8FAFC" if r_idx % 2 == 1 else "FFFFFF")
-        for c_idx, val in enumerate(row):
-            cell = t_rekap.cell(r_idx, c_idx)
-            cell.width = rekap_col_widths[c_idx]
-            set_cell_shading(cell, bg)
-            set_cell_margins(cell, top=65, bottom=65, left=80, right=80)
+    for r_idx, row_vals in enumerate(recap_rows, start=1):
+        is_total = r_idx == len(recap_rows)
+        for c_idx, val in enumerate(row_vals):
+            cell = t_recap.cell(r_idx, c_idx)
+            cell.width = recap_widths[c_idx]
+            if is_total:
+                set_cell_shading(cell, "F1F5F9")
+            set_cell_margins(cell, top=55, bottom=55, left=80, right=80)
             p = cell.paragraphs[0]
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER if c_idx in (1, 2, 3) else WD_ALIGN_PARAGRAPH.LEFT
             p.paragraph_format.space_before = Pt(0)
             p.paragraph_format.space_after = Pt(0)
-            if c_idx >= 1:
-                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
             r = p.add_run(val)
-            r.font.size = Pt(8.5)
-            r.font.bold = is_total or (c_idx == 1)
+            r.font.size = Pt(8)
+            r.font.bold = is_total or c_idx == 1
             if is_total:
                 r.font.color.rgb = COLOR_PRIMARY
 
-    p_rate = doc.add_paragraph()
-    p_rate.paragraph_format.space_before = Pt(8)
-    p_rate.paragraph_format.space_after = Pt(8)
-    r_rate = p_rate.add_run("Tingkat Kelulusan (Pass Rate):  [  __________ %  ]    •    Target Standar Kelulusan UAT: ≥ 95.0%")
-    r_rate.font.size = Pt(9)
-    r_rate.font.bold = True
-    r_rate.font.color.rgb = COLOR_PRIMARY
-
-    # -------------------------------------------------------------
-    # SECTION V: LEMBAR PENGESAHAN (SIGN-OFF)
-    # -------------------------------------------------------------
+    # Section V: Evaluation Summary (Zero Signature Columns & Zero User Approval Names)
     p_sec5 = doc.add_paragraph()
     p_sec5.paragraph_format.space_before = Pt(10)
     p_sec5.paragraph_format.space_after = Pt(4)
-    run_sec5 = p_sec5.add_run("V. KEPUTUSAN PENERIMAAN & LEMBAR PENGESAHAN (SIGN-OFF)")
-    run_sec5.font.size = Pt(11)
-    run_sec5.font.bold = True
-    run_sec5.font.color.rgb = COLOR_SECONDARY
+    r_sec5 = p_sec5.add_run("V. RINGKASAN EVALUASI & STATUS PENERIMAAN SISTEM")
+    r_sec5.font.size = Pt(10.5)
+    r_sec5.font.bold = True
+    r_sec5.font.color.rgb = COLOR_SECONDARY
 
-    p_decision = doc.add_paragraph()
-    p_decision.paragraph_format.space_before = Pt(2)
-    p_decision.paragraph_format.space_after = Pt(6)
-    p_decision.add_run(
-        "Berdasarkan pengujian langsung skenario di atas, pihak Manajemen dan Perwakilan Pengguna menyatakan:\n"
-        "[   ]  DITERIMA PENUH (ACCEPTED) — Sistem memenuhi kriteria dan siap beroperasi penuh.\n"
-        "[   ]  DITERIMA DENGAN CATATAN (ACCEPTED WITH NOTES) — Sistem dapat digunakan dengan catatan minor terlampir.\n"
-        "[   ]  DITOLAK (REJECTED) — Sistem memerlukan perbaikan mayor sebelum diuji ulang."
-    )
-    p_decision.runs[0].font.size = Pt(8.5)
+    eval_items = [
+        "[  ] DITERIMA PENUH (ACCEPTED) — Seluruh modul dan skenario pengujian berfungsi sesuai spesifikasi operasional produksi.",
+        "[  ] DITERIMA DENGAN CATATAN (ACCEPTED WITH NOTES) — Sistem siap digunakan dengan catatan penyempurnaan minor terlampir.",
+        "[  ] PERLU PERBAIKAN (NEEDS REVISION) — Terdapat temuan fungsional kritikal yang perlu ditindaklanjuti sebelum rilis penuh.",
+    ]
+    for item in eval_items:
+        p_ev = doc.add_paragraph()
+        p_ev.paragraph_format.space_before = Pt(1)
+        p_ev.paragraph_format.space_after = Pt(2)
+        r_ev = p_ev.add_run(item)
+        r_ev.font.size = Pt(8.5)
 
-    p_notes_title = doc.add_paragraph()
-    p_notes_title.paragraph_format.space_before = Pt(4)
-    p_notes_title.paragraph_format.space_after = Pt(2)
-    r_nt = p_notes_title.add_run("Catatan Tambahan Penguji / Rekomendasi Operasional:")
-    r_nt.font.size = Pt(8.5)
-    r_nt.font.bold = True
+    p_notes_lbl = doc.add_paragraph()
+    p_notes_lbl.paragraph_format.space_before = Pt(6)
+    p_notes_lbl.paragraph_format.space_after = Pt(3)
+    r_nl = p_notes_lbl.add_run("Catatan Evaluasi Teknis & Operasional:")
+    r_nl.font.size = Pt(8.5)
+    r_nl.font.bold = True
+    r_nl.font.color.rgb = COLOR_SECONDARY
 
-    # Box for notes
     t_notes = doc.add_table(rows=1, cols=1)
     t_notes.alignment = WD_TABLE_ALIGNMENT.CENTER
-    set_table_borders(t_notes, "CBD5E1", "6")
+    set_table_borders(t_notes, "CBD5E1", "4")
     cell_n = t_notes.cell(0, 0)
-    cell_n.width = Inches(7.97)
-    set_cell_shading(cell_n, "F8FAFC")
-    set_cell_margins(cell_n, top=100, bottom=300, left=100, right=100)
+    cell_n.width = Inches(6.97)
+    set_cell_margins(cell_n, top=80, bottom=240, left=100, right=100)
     p_n = cell_n.paragraphs[0]
     p_n.paragraph_format.space_before = Pt(0)
     p_n.paragraph_format.space_after = Pt(0)
-    r_blank = p_n.add_run("...\n\n")
+    r_blank = p_n.add_run(" ")
     r_blank.font.size = Pt(8.5)
-    r_blank.font.color.rgb = COLOR_MUTED
 
-    # Signature Table
-    p_sig_title = doc.add_paragraph()
-    p_sig_title.paragraph_format.space_before = Pt(12)
-    p_sig_title.paragraph_format.space_after = Pt(4)
-    r_st = p_sig_title.add_run("Tanda Tangan Pengesahan UAT (10 Oktober 2026):")
-    r_st.font.size = Pt(8.5)
-    r_st.font.bold = True
-
-    t_sig = doc.add_table(rows=2, cols=3)
-    t_sig.alignment = WD_TABLE_ALIGNMENT.CENTER
-    set_table_borders(t_sig, "CBD5E1", "4")
-    sig_col_widths = [Inches(2.65), Inches(2.66), Inches(2.66)]
-
-    sig_headers = [
-        "Pihak Penguji 1\n(HR & Management Lead)",
-        "Pihak Penguji 2\n(Site Operational Lead)",
-        "Pihak Pengembang Sistem\n(Architect & Tech Lead)"
-    ]
-
-    for c_idx, s_text in enumerate(sig_headers):
-        cell = t_sig.cell(0, c_idx)
-        cell.width = sig_col_widths[c_idx]
-        set_cell_shading(cell, "F1F5F9")
-        set_cell_margins(cell, top=80, bottom=80, left=80, right=80)
-        p = cell.paragraphs[0]
-        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        p.paragraph_format.space_before = Pt(0)
-        p.paragraph_format.space_after = Pt(0)
-        r = p.add_run(s_text)
-        r.font.size = Pt(8)
-        r.font.bold = True
-        r.font.color.rgb = COLOR_PRIMARY
-
-    sig_bodies = [
-        "\n\n\n___________________________\nNama:\nJabatan:\nTanggal: 10 Oktober 2026",
-        "\n\n\n___________________________\nNama:\nJabatan:\nTanggal: 10 Oktober 2026",
-        "\n\n\n___________________________\nGalih Primananda\nLead Architect & TPM\nTanggal: 10 Oktober 2026"
-    ]
-
-    for c_idx, b_text in enumerate(sig_bodies):
-        cell = t_sig.cell(1, c_idx)
-        cell.width = sig_col_widths[c_idx]
-        set_cell_shading(cell, "FFFFFF")
-        set_cell_margins(cell, top=80, bottom=100, left=80, right=80)
-        p = cell.paragraphs[0]
-        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        p.paragraph_format.space_before = Pt(0)
-        p.paragraph_format.space_after = Pt(0)
-        r = p.add_run(b_text)
-        r.font.size = Pt(8)
-        r.font.color.rgb = COLOR_TEXT
-
-    # Save DOCX
-    docx_path = os.path.abspath("C:/Users/PRIMA/prime-hris/docs/UAT_Checksheet_PRIME_HRIS.docx")
+    docs_dir = os.path.dirname(os.path.abspath(__file__))
+    docx_path = os.path.join(docs_dir, "UAT_Checksheet_PRIME_HRIS.docx")
     doc.save(docx_path)
     print(f"[OK] Generated DOCX at: {docx_path}")
     return docx_path
+
 
 def convert_docx_to_pdf(docx_path):
     pdf_path = docx_path.replace(".docx", ".pdf")
@@ -523,7 +430,6 @@ def convert_docx_to_pdf(docx_path):
         word.Visible = False
         word.DisplayAlerts = False
         doc = word.Documents.Open(docx_path)
-        # 17 = wdFormatPDF
         doc.SaveAs(pdf_path, FileFormat=17)
         doc.Close()
         word.Quit()
@@ -534,6 +440,7 @@ def convert_docx_to_pdf(docx_path):
         print(f"[WARN] Failed to convert DOCX to PDF via Word COM: {e}")
         return None
 
+
 if __name__ == "__main__":
     d_path = create_uat_document()
-    p_path = convert_docx_to_pdf(d_path)
+    convert_docx_to_pdf(d_path)
