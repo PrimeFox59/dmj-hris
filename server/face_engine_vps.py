@@ -28,16 +28,23 @@ recognizer = cv2.FaceRecognizerSF.create(model=SFACE_PATH, config="")
 # In-Memory Gallery: { employee_id: { "name": str, "features": [np.ndarray, ...] } }
 gallery = {}
 gallery_lock = threading.Lock()
+_thread_local = threading.local()
 
 def get_detector(width, height):
-    return cv2.FaceDetectorYN.create(
-        model=YUNET_PATH,
-        config="",
-        input_size=(width, height),
-        score_threshold=0.6,
-        nms_threshold=0.3,
-        top_k=5000
-    )
+    detector = getattr(_thread_local, "detector", None)
+    if detector is None:
+        detector = cv2.FaceDetectorYN.create(
+            model=YUNET_PATH,
+            config="",
+            input_size=(width, height),
+            score_threshold=0.6,
+            nms_threshold=0.3,
+            top_k=100
+        )
+        _thread_local.detector = detector
+    else:
+        detector.setInputSize((width, height))
+    return detector
 
 def decode_image_base64(b64_str):
     if ',' in b64_str:
@@ -49,6 +56,10 @@ def decode_image_base64(b64_str):
 def detect_and_extract(img):
     """Detects primary face, checks occlusions, aligns, and extracts 128D SFace feature."""
     h, w, _ = img.shape
+    if w > 480:
+        scale = 480.0 / w
+        img = cv2.resize(img, (480, max(1, int(h * scale))), interpolation=cv2.INTER_AREA)
+        h, w, _ = img.shape
     detector = get_detector(w, h)
     _, faces = detector.detect(img)
     
@@ -232,12 +243,15 @@ class FaceEngineHandler(BaseHTTPRequestHandler):
             with gallery_lock:
                 gallery_copy = {k: {"name": v["name"], "features": list(v["features"])} for k, v in gallery.items()}
 
-            # Per-employee maximum similarity tracker
+            # Per-employee maximum similarity tracker (vectorized cosine similarity)
+            feat_vec = feat.flatten()
+            feat_norm = feat_vec / (np.linalg.norm(feat_vec) + 1e-8)
             emp_best_scores = []
             for emp_id, info in gallery_copy.items():
                 emp_max_sim = -1.0
                 for enrolled_feat in info["features"]:
-                    sim = float(recognizer.match(feat, enrolled_feat, cv2.FaceRecognizerSF_FR_COSINE))
+                    ef_vec = enrolled_feat.flatten()
+                    sim = float(np.dot(feat_norm, ef_vec / (np.linalg.norm(ef_vec) + 1e-8)))
                     if sim > emp_max_sim:
                         emp_max_sim = sim
                 if emp_max_sim > -1.0:
