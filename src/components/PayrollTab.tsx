@@ -109,42 +109,7 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
       const saved = localStorage.getItem('prime_kasbon_records');
       if (saved) return JSON.parse(saved);
     } catch (e) {}
-    return [
-      {
-        id: 'KSB-202610-001',
-        employeeId: 'EMP-003',
-        employeeName: 'Ahmad Fauzi',
-        employeeNik: '3578012304900001',
-        department: 'Operasional Lapangan',
-        position: 'Site Coordinator',
-        projectId: 'PRJ-002',
-        projectCode: 'PRJ-002',
-        projectName: 'Proyek Smelter Manyar',
-        amount: 3000000,
-        reason: 'Keperluan renovasi atap rumah tinggal keluarga di desa',
-        repaymentType: 'CICILAN',
-        totalInstallments: 3,
-        monthlyDeduction: 1000000,
-        startPeriod: 'Periode Oktober 2026',
-        disbursementBankName: 'BCA',
-        disbursementAccountNumber: '8220194812',
-        disbursementAccountHolder: 'Ahmad Fauzi',
-        status: 'DISBURSED',
-        submittedAt: '2026-09-25T08:00:00.000Z',
-        hrApprovedBy: 'Wahyuningsih (HR Manager)',
-        hrApprovedAt: '2026-09-26T10:00:00.000Z',
-        disbursedBy: 'Finance DMJ',
-        disbursedAt: '2026-09-27T09:00:00.000Z',
-        totalPaid: 1000000,
-        remainingBalance: 2000000,
-        installments: [
-          { installmentNumber: 1, period: 'Periode Oktober 2026', amount: 1000000, isDeducted: true, deductedAt: '2026-10-25' },
-          { installmentNumber: 2, period: 'Periode November 2026', amount: 1000000, isDeducted: false },
-          { installmentNumber: 3, period: 'Periode Desember 2026', amount: 1000000, isDeducted: false }
-        ],
-        notes: 'Disetujui PM & HR Manager'
-      }
-    ];
+    return [];
   });
 
   // Merge local state with any KASBON approvals

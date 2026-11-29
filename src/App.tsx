@@ -70,13 +70,15 @@ export function App() {
   });
 
   // Auto-invalidation build ID (Membersihkan cache lama saat versi baru dirilis)
-  const APP_BUILD_ID = '20261116_v6_approval_document_attachment';
+  const APP_BUILD_ID = '20261129_v7_prelive_zero_dummy';
   if (typeof window !== 'undefined') {
     try {
       const savedBuild = localStorage.getItem('prime_hris_build_id');
       if (savedBuild !== APP_BUILD_ID) {
         localStorage.setItem('prime_hris_build_id', APP_BUILD_ID);
         localStorage.removeItem('prime_hris_bootstrap_cache');
+        localStorage.removeItem('prime_kasbon_records');
+        localStorage.removeItem('prime_payroll_audit_overrides');
       }
     } catch (e) {}
   }

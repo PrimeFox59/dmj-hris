@@ -645,11 +645,6 @@ try {
     seedDefaultUsers(db);
   }
 
-  const logCount = db.prepare('SELECT count(*) as count FROM audit_logs;').get()?.count || 0;
-  if (logCount < 10) {
-    seedRealisticAuditLogs(db);
-  }
-
   // -------------------------------------------------------------
   // HIGH-PERFORMANCE COVERING & COMPOSITE INDEXES
   // -------------------------------------------------------------

@@ -123,15 +123,12 @@ export const EmployeeTimesheetDetailModal: React.FC<EmployeeTimesheetDetailModal
     const curr = new Date(startDate);
     const end = new Date(endDate);
 
-    const empAttendances = attendances.filter(a => a.employeeId === employee.id);
-
-    // Fallback face photo for employee
-    const defaultFacePhoto = employee.biometric?.samples?.front ||
-      employee.avatar ||
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80';
-    const defaultSmilePhoto = employee.biometric?.samples?.smile ||
-      employee.avatar ||
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300&auto=format&fit=crop&q=80';
+    const empAttendances = attendances.filter(a => {
+      const idMatch = a.employeeId === employee.id;
+      const nikMatch = Boolean(employee.nik && a.employeeNik && a.employeeNik.toLowerCase() === employee.nik.toLowerCase());
+      const nameMatch = Boolean(employee.name && a.employeeName && a.employeeName.trim().toLowerCase() === employee.name.trim().toLowerCase());
+      return idMatch || nikMatch || nameMatch;
+    });
 
     const dayNames = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
@@ -219,23 +216,22 @@ export const EmployeeTimesheetDetailModal: React.FC<EmployeeTimesheetDetailModal
             isHrCorrected: false
           });
         } else {
-          // Default weekday attendance synthesis for active employee
           items.push({
             date: dateStr,
             dayName,
             dayNumber: curr.getDate(),
             isWeekend: false,
-            status: 'ON_TIME',
-            checkInTime: '07:55',
-            checkOutTime: '17:05',
-            workDuration: '9j 10m',
+            status: 'ALPA',
+            checkInTime: '-',
+            checkOutTime: '-',
+            workDuration: '-',
             isLate: false,
             lateMinutes: 0,
-            photoInUrl: defaultFacePhoto,
-            photoOutUrl: defaultSmilePhoto,
-            locationText: project?.location ? `Site Proyek ${project.name} (${project.location})` : 'Workshop Utama DMJ Enterprise',
-            inGeofence: true,
-            distanceMeters: 16,
+            photoInUrl: undefined,
+            photoOutUrl: undefined,
+            locationText: 'Belum Ada Data Presensi',
+            inGeofence: false,
+            distanceMeters: 0,
             isHrCorrected: false
           });
         }

@@ -95,44 +95,7 @@ export const INITIAL_PROJECTS: Project[] = seedProjects as unknown as Project[];
 
 export const INITIAL_ATTENDANCE: AttendanceRecord[] = [];
 
-export const INITIAL_APPROVALS: ApprovalItem[] = [
-  {
-    id: "APP-2026-004",
-    type: "PERMIT",
-    employeeId: "EMP-001",
-    employeeName: "Ir. Galih Primananda, S.T., M.T.",
-    employeeNik: "PRIME-2022-001",
-    department: "Engineering & Digital Transformation",
-    title: "Izin Sakit dengan Surat Keterangan Dokter",
-    description: "Izin istirahat medis karena flu, surat dokter terlampir.",
-    startDate: "2026-08-20",
-    endDate: "2026-08-21",
-    daysCount: 2,
-    proofAttachment: "surat_dokter_galih_aug2026.pdf",
-    status: "APPROVED",
-    submittedAt: "2026-08-20 07:30:00",
-    reviewedBy: "Divisi Medis & HR",
-    reviewedAt: "2026-08-20 09:15:00",
-    reviewNote: "Disetujui. Semoga lekas pulih."
-  },
-  {
-    id: "APP-2026-005",
-    type: "LATE_JUSTIFICATION",
-    employeeId: "EMP-001",
-    employeeName: "Ir. Galih Primananda, S.T., M.T.",
-    employeeNik: "PRIME-2022-001",
-    department: "Engineering & Digital Transformation",
-    title: "Justifikasi Dispensasi Telat 35 Menit (Inspeksi Lapangan)",
-    description: "Keterlambatan masuk akibat inspeksi rute logistik material baja menuju workshop Manyar.",
-    startDate: "2026-08-14",
-    lateMinutes: 35,
-    status: "REJECTED",
-    submittedAt: "2026-08-14 09:10:00",
-    reviewedBy: "Direksi Operasional PRIME",
-    reviewedAt: "2026-08-14 11:30:00",
-    reviewNote: "DITOLAK: Jadwal inspeksi vendor seharusnya dijadwalkan setelah briefing pagi shift kerja dan tidak ada surat tugas tertulis pendukung."
-  }
-];
+export const INITIAL_APPROVALS: ApprovalItem[] = [];
 
 export const INITIAL_ATTENDANCES = INITIAL_ATTENDANCE;
 
