@@ -10,7 +10,8 @@ import {
   recordWaOptIn,
   getWaOptIns,
   getEmployeeProjectSchedule,
-  getEmployeeByIdentifier
+  getEmployeeByIdentifier,
+  getUnresolvedMissedCheckIns
 } from './db.js';
 
 // Configuration: Dedicated DMJ HRIS WhatsApp Gateway (Port 9008)
@@ -744,6 +745,49 @@ async function evaluateScheduledReminders() {
           }
         }
       }
+    }
+  }
+
+  // =========================================================================
+  // KONDISI 3: FOLLOW-UP HARIAN (1x/HARI) UNTUK TIDAK ABSEN MASUK YANG BELUM DIKOREKSI
+  // =========================================================================
+  if (nowWib >= '08:30') {
+    const unresolvedItems = getUnresolvedMissedCheckIns(30);
+    const byEmployee = new Map();
+    for (const item of unresolvedItems) {
+      const emp = item.employee;
+      if (!emp || !emp.phone) continue;
+      if (!byEmployee.has(emp.id)) {
+        byEmployee.set(emp.id, { emp, dates: new Set() });
+      }
+      byEmployee.get(emp.id).dates.add(item.date);
+    }
+
+    for (const { emp, dates } of byEmployee.values()) {
+      if (hasSentTodayWaReminder(emp.id, 'MISSED_CHECKIN_FOLLOWUP', todayStr)) continue;
+
+      const sortedDates = Array.from(dates).sort();
+      const dateListText = sortedDates.map(d => `• *${d}*`).join('\n');
+      const msg =
+        `⚠️ *PENGINGAT KOREKSI ABSEN MASUK - DMJ HRIS*\n` +
+        `Halo *${emp.name}* (${emp.id}),\n\n` +
+        `Sistem mencatat Anda memiliki data *Tidak Absen Masuk* yang belum diselesaikan pada tanggal berikut:\n` +
+        `${dateListText}\n\n` +
+        `Mohon segera melakukan pengajuan koreksi presensi agar data kehadiran Anda tercatat dengan benar:\n` +
+        `1. Buka portal *https://hris.primeprojectx.net*\n` +
+        `2. Masuk ke menu *Persetujuan & Pengajuan*\n` +
+        `3. Klik *Ajukan Koreksi Absen Mandiri* dan pilih jenis *Check-In*\n\n` +
+        `Notifikasi ini akan dikirimkan maksimal 1x/hari hingga pengajuan koreksi disetujui.\n\n` +
+        `_Departemen HRD DMJ HRIS • PT Dwi Martha Jaya_`;
+
+      await sendWhatsAppMessage(emp.phone, msg, {
+        recipientId: emp.id,
+        recipientName: emp.name,
+        eventType: 'MISSED_CHECKIN_FOLLOWUP',
+        title: 'Pengingat Koreksi Absen Masuk',
+        date: todayStr
+      });
+      await new Promise(r => setTimeout(r, 2000));
     }
   }
 }

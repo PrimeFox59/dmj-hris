@@ -890,6 +890,51 @@ export function App() {
     };
   }, [currentUser, attendances, projects, isAuthChecking, isKioskPortalActive]);
 
+  // 1x/Day PWA Notification for Unresolved Missed Check-In (Tidak Absen Masuk)
+  useEffect(() => {
+    if (!currentUser?.id || isAuthChecking || isKioskPortalActive || typeof window === 'undefined') return;
+
+    const todayWib = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+    const storageKey = `prime_missed_checkin_pwa_${currentUser.id}_${todayWib}`;
+    try {
+      if (localStorage.getItem(storageKey)) return;
+    } catch (e) {}
+
+    const resolvedDates = new Set<string>();
+    approvals.forEach(app => {
+      const isMe = app.employeeId === currentUser.id || (currentUser.nik && app.employeeNik === currentUser.nik);
+      if (!isMe || app.type !== 'ATTENDANCE_CORRECTION' || app.status !== 'APPROVED') return;
+      if (app.startDate) resolvedDates.add(app.startDate);
+      if (Array.isArray(app.selectedDates)) {
+        app.selectedDates.forEach(dt => { if (dt) resolvedDates.add(dt); });
+      }
+    });
+
+    const missedDates = Array.from(new Set(
+      attendances
+        .filter(a => {
+          const isMe = a.employeeId === currentUser.id || (currentUser.nik && a.employeeNik === currentUser.nik);
+          if (!isMe || !a.date) return false;
+          const isMissed = !a.checkInTime || a.note?.toLowerCase().includes('tanpa absen masuk') || a.status === 'ALPA';
+          return isMissed && !resolvedDates.has(a.date);
+        })
+        .map(a => a.date)
+    )).sort();
+
+    if (missedDates.length === 0) return;
+
+    try {
+      localStorage.setItem(storageKey, '1');
+    } catch (e) {}
+
+    const latestDate = missedDates[missedDates.length - 1];
+    showSystemNotification('⚠️ Tidak Absen Masuk — Perlu Koreksi Absen • DMJ HRIS', {
+      body: `Anda memiliki ${missedDates.length} tanggal Tidak Absen Masuk (${missedDates.join(', ')}). Segera ajukan Pengajuan Absen Mandiri / Koreksi Absen (Check-In).`,
+      tag: `missed-checkin-daily-${currentUser.id}-${todayWib}`,
+      url: `/?tab=approvals&project=new-correction:${latestDate}:CHECK_IN`
+    });
+  }, [currentUser, attendances, approvals, isAuthChecking, isKioskPortalActive]);
+
   // Only launch Tour Demo if explicitly requested via query parameter (?tour=true)
   useEffect(() => {
     if (typeof window !== 'undefined') {

@@ -4900,11 +4900,10 @@ export function getWaNotificationLogs(limit = 100) {
 export function hasSentTodayWaReminder(employeeId, eventType, dateStr) {
   const db = getDatabase();
   try {
-    const prefix = `${dateStr}%`;
     const row = db.prepare(`
       SELECT count(*) as count FROM wa_notifications
-      WHERE recipient_id = ? AND event_type = ? AND sent_at LIKE ? AND status = 'SENT';
-    `).get(employeeId, eventType, prefix);
+      WHERE recipient_id = ? AND event_type = ? AND date(sent_at, '+7 hours') = ? AND status = 'SENT';
+    `).get(employeeId, eventType, dateStr);
     return (row?.count || 0) > 0;
   } catch (err) {
     return false;
@@ -4951,14 +4950,111 @@ export function getEmailNotificationLogs(limit = 100) {
 export function hasSentTodayEmailReminder(employeeId, eventType, dateStr) {
   const db = getDatabase();
   try {
-    const prefix = `${dateStr}%`;
     const row = db.prepare(`
       SELECT count(*) as count FROM email_notifications
-      WHERE recipient_id = ? AND event_type = ? AND sent_at LIKE ? AND status = 'SENT';
-    `).get(employeeId, eventType, prefix);
+      WHERE recipient_id = ? AND event_type = ? AND date(sent_at, '+7 hours') = ? AND status = 'SENT';
+    `).get(employeeId, eventType, dateStr);
     return (row?.count || 0) > 0;
   } catch (err) {
     return false;
+  }
+}
+
+/**
+ * Returns unresolved missed check-in records within the last `lookbackDays`
+ * for active employees that do not have an APPROVED ATTENDANCE_CORRECTION approval.
+ */
+export function getUnresolvedMissedCheckIns(lookbackDays = 30) {
+  const db = getDatabase();
+  try {
+    const cutoffDate = new Date(Date.now() - Math.max(1, Number(lookbackDays) || 30) * 86400000)
+      .toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+
+    const empRows = db.prepare('SELECT id, nik, data_json FROM employees;').all();
+    const empById = new Map();
+    const empByNik = new Map();
+    for (const r of empRows) {
+      let emp = r;
+      try {
+        emp = JSON.parse(r.data_json);
+      } catch (e) {}
+      if (!emp || emp.status === 'INACTIVE') continue;
+      if (emp.id) empById.set(emp.id, emp);
+      if (emp.nik) empByNik.set(emp.nik, emp);
+    }
+
+    const approvedCorrections = db.prepare(`
+      SELECT employeeId, employeeNik, startDate, data_json FROM approvals
+      WHERE status = 'APPROVED' AND type = 'ATTENDANCE_CORRECTION';
+    `).all();
+    const resolvedKeys = new Set();
+    for (const ap of approvedCorrections) {
+      let dates = [];
+      if (ap.startDate) dates.push(ap.startDate);
+      try {
+        if (ap.data_json) {
+          const d = JSON.parse(ap.data_json);
+          if (d.startDate) dates.push(d.startDate);
+          if (Array.isArray(d.selectedDates)) dates.push(...d.selectedDates);
+        }
+      } catch (e) {}
+      for (const dt of dates) {
+        if (!dt) continue;
+        if (ap.employeeId) resolvedKeys.add(`${ap.employeeId}|${dt}`);
+        if (ap.employeeNik) resolvedKeys.add(`${ap.employeeNik}|${dt}`);
+      }
+    }
+
+    const attRows = db.prepare(`
+      SELECT id, employeeId, employeeNik, date, checkInTime, checkOutTime, status, data_json
+      FROM attendances
+      WHERE date >= ?
+      ORDER BY date DESC;
+    `).all(cutoffDate);
+
+    const results = [];
+    for (const row of attRows) {
+      let parsed = {};
+      try {
+        if (row.data_json) parsed = JSON.parse(row.data_json);
+      } catch (e) {}
+
+      const emp = empById.get(row.employeeId) || empByNik.get(row.employeeNik);
+      if (!emp) continue;
+
+      const checkInTime = (row.checkInTime || parsed.checkInTime || '').trim();
+      const attendanceType = parsed.attendanceType || '';
+      const note = String(parsed.note || parsed.notes || '');
+      const status = row.status || parsed.status || '';
+
+      const isMissedCheckIn =
+        !checkInTime ||
+        (attendanceType === 'CHECK_OUT' && !checkInTime) ||
+        note.toLowerCase().includes('tanpa absen masuk') ||
+        status === 'ALPA';
+
+      if (!isMissedCheckIn) continue;
+
+      if (
+        (emp.id && resolvedKeys.has(`${emp.id}|${row.date}`)) ||
+        (emp.nik && resolvedKeys.has(`${emp.nik}|${row.date}`))
+      ) {
+        continue;
+      }
+
+      results.push({
+        attendanceId: row.id,
+        date: row.date,
+        status,
+        note,
+        employee: emp
+      });
+    }
+
+    return results;
+  } catch (err) {
+    console.warn('[SQLite] getUnresolvedMissedCheckIns error:', err.message);
+    return [];
   }
 }
 

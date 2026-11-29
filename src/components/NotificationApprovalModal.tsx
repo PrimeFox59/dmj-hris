@@ -66,7 +66,7 @@ interface NotificationApprovalModalProps {
   onReject: (id: string, reviewerNote?: string) => void;
   onRequestRevision: (id: string, reviewerNote?: string) => void;
   onSubmitNewLeaveRequest: (item: ApprovalItem) => void;
-  onNavigateToTab?: (tabId: string) => void;
+  onNavigateToTab?: (tabId: string, projectId?: string) => void;
   workCalendar?: AnnualWorkCalendarConfig | null;
 }
 
@@ -828,7 +828,49 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
       type: 'success' | 'warning' | 'info' | 'error';
       icon: any;
       unread: boolean;
+      actionLabel?: string;
+      onAction?: () => void;
     }> = [];
+
+    // High-priority unresolved missed check-in warnings for currentUser
+    const resolvedCorrectionDates = new Set<string>();
+    (approvals || []).forEach(app => {
+      const isMe = app.employeeId === currentUser.id || (currentUser.nik && app.employeeNik === currentUser.nik);
+      if (!isMe || app.type !== 'ATTENDANCE_CORRECTION' || app.status !== 'APPROVED') return;
+      if (app.startDate) resolvedCorrectionDates.add(app.startDate);
+      if (Array.isArray(app.selectedDates)) {
+        app.selectedDates.forEach(dt => { if (dt) resolvedCorrectionDates.add(dt); });
+      }
+    });
+
+    const missedDates = new Set<string>();
+    (attendances || []).forEach(a => {
+      const isMe = a.employeeId === currentUser.id || (currentUser.nik && a.employeeNik === currentUser.nik);
+      if (!isMe || !a.date) return;
+      const isMissed = !a.checkInTime || a.note?.toLowerCase().includes('tanpa absen masuk') || a.status === 'ALPA';
+      if (isMissed && !resolvedCorrectionDates.has(a.date)) {
+        missedDates.add(a.date);
+      }
+    });
+
+    Array.from(missedDates)
+      .sort((a, b) => b.localeCompare(a))
+      .forEach(missedDate => {
+        list.push({
+          id: `notif-missed-checkin-${missedDate}`,
+          title: `Tidak Absen Masuk (${missedDate}) — Perlu Koreksi`,
+          desc: `Sistem mencatat Anda belum memiliki data Check-In pada ${missedDate}. Segera ajukan Pengajuan Absen Mandiri / Koreksi Absen (Check-In) agar kehadiran tervalidasi.`,
+          time: missedDate,
+          type: 'warning',
+          icon: AlertTriangle,
+          unread: true,
+          actionLabel: 'Ajukan Koreksi Absen',
+          onAction: () => {
+            onClose();
+            onNavigateToTab?.('approvals', `new-correction:${missedDate}:CHECK_IN`);
+          }
+        });
+      });
 
     // Notifications from approvals
     relevantApprovals.forEach(app => {
@@ -876,16 +918,6 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
     });
 
     // General Corporate Notifications
-    list.push({
-      id: 'notif-payroll-sep',
-      title: 'Slip Gaji Periode September 2026 Siap Diterbitkan',
-      desc: 'Perhitungan tunjangan site proyek telah disinkronisasikan.',
-      time: 'Hari ini, 07:00 WIB',
-      type: 'info',
-      icon: Banknote,
-      unread: false
-    });
-
     list.push({
       id: 'notif-sys-policy',
       title: 'Sistem Kebijakan Absensi & Shift On-Site DMJ HRIS Enterprise',
@@ -1639,6 +1671,15 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
                         <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
                           {nt.desc}
                         </p>
+                        {nt.actionLabel && nt.onAction && (
+                          <button
+                            type="button"
+                            onClick={nt.onAction}
+                            className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FF6B00] hover:bg-orange-600 text-white text-[11px] font-bold shadow-2xs transition-colors cursor-pointer"
+                          >
+                            {nt.actionLabel}
+                          </button>
+                        )}
                       </div>
                     </div>
                   );

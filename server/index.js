@@ -88,7 +88,8 @@ import {
   notifyApprovalSubmittedEmail,
   notifyApprovalDecisionEmail,
   sendTestEmail,
-  blastUnrecordedEmployeesEmail
+  blastUnrecordedEmployeesEmail,
+  evaluateDailyMissedCheckInEmails
 } from './emailService.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -2863,11 +2864,18 @@ wss.on('connection', (ws, req) => {
   });
 });
 
+let emailMissedCheckInInterval = null;
+
 server.listen(PORT, () => {
   console.log(`[DMJ HRIS SQLite Server] Berjalan di http://localhost:${PORT}`);
   console.log(`[Database] File: ${dbPath}`);
   console.log(`[Realtime Engine] WebSocket & SSE aktif`);
   startWaBackgroundScheduler();
+  emailMissedCheckInInterval = setInterval(() => {
+    evaluateDailyMissedCheckInEmails().catch(err => {
+      console.error('[Email Scheduler Error]', err?.message || err);
+    });
+  }, 5 * 60 * 1000);
 });
 
 let isShuttingDown = false;
@@ -2878,6 +2886,7 @@ function gracefulShutdown(signal) {
 
   clearInterval(heartbeatInterval);
   clearInterval(rateLimitCleanupInterval);
+  if (emailMissedCheckInInterval) clearInterval(emailMissedCheckInInterval);
   try { stopWaBackgroundScheduler(); } catch (e) {}
 
   for (const client of sseClients) {

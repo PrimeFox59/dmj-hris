@@ -5,7 +5,8 @@ import {
   hasSentTodayEmailReminder,
   getDatabase,
   getEmployeeProjectSchedule,
-  getEmployeeByIdentifier
+  getEmployeeByIdentifier,
+  getUnresolvedMissedCheckIns
 } from './db.js';
 
 /**
@@ -831,6 +832,80 @@ export async function blastUnrecordedEmployeesEmail(targetDate = null) {
     failedCount,
     details
   };
+}
+
+/**
+ * 7. Daily 1x/Day Follow-Up Email for Unresolved Missed Check-Ins (after 08:30 WIB)
+ */
+export async function evaluateDailyMissedCheckInEmails() {
+  const now = new Date();
+  const nowWib = now.toLocaleTimeString('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).replace(/\./g, ':');
+
+  const todayStr = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+  const dayOfWeek = now.toLocaleDateString('en-US', { timeZone: 'Asia/Jakarta', weekday: 'short' });
+
+  if (dayOfWeek === 'Sun' || nowWib < '08:30') return { skipped: true, reason: 'Outside schedule window' };
+
+  const smtpConfig = getSmtpConfig();
+  if (!smtpConfig.enabled || !smtpConfig.user || !smtpConfig.pass) {
+    return { skipped: true, reason: 'SMTP not configured or disabled' };
+  }
+
+  const unresolvedItems = getUnresolvedMissedCheckIns(30);
+  const byEmployee = new Map();
+  for (const item of unresolvedItems) {
+    const emp = item.employee;
+    if (!emp || !emp.email || !String(emp.email).includes('@')) continue;
+    if (!byEmployee.has(emp.id)) {
+      byEmployee.set(emp.id, { emp, dates: new Set() });
+    }
+    byEmployee.get(emp.id).dates.add(item.date);
+  }
+
+  let sentCount = 0;
+  for (const { emp, dates } of byEmployee.values()) {
+    if (hasSentTodayEmailReminder(emp.id, 'MISSED_CHECKIN_FOLLOWUP', todayStr)) continue;
+
+    const sortedDates = Array.from(dates).sort();
+    const datesHtml = sortedDates.map(d => `<li style="margin: 4px 0;"><strong>${d}</strong></li>`).join('');
+    const subject = `[DMJ HRIS] Pengingat Koreksi Absen Masuk (${sortedDates.length} Tanggal Belum Diselesaikan)`;
+    const html =
+      '<div style="margin-bottom: 18px;">' +
+        '<span style="display: inline-block; background-color: #fef3c7; color: #b45309; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 9999px; border: 1px solid #fde68a;">' +
+          'TINDAK LANJUT PRESENSI' +
+        '</span>' +
+        '<h2 style="font-size: 18px; font-weight: 700; color: #0f172a; margin: 12px 0 6px 0;">' +
+          'Pengingat Pengajuan Koreksi Absen Masuk' +
+        '</h2>' +
+        `<p style="margin: 0; color: #475569; font-size: 14px;">Halo <strong>${emp.name}</strong> (${emp.id}), sistem mencatat Anda memiliki data <strong>Tidak Absen Masuk</strong> yang belum diselesaikan pada tanggal berikut:</p>` +
+        `<ul style="margin: 12px 0; padding-left: 20px; color: #0f172a; font-size: 14px;">${datesHtml}</ul>` +
+        '<div style="background-color: #fff7ed; border: 1px solid #fed7aa; border-radius: 10px; padding: 14px 16px; margin-top: 14px; font-size: 13px; color: #9a3412;">' +
+          '<strong>Langkah Penyelesaian:</strong><br/>' +
+          '1. Buka portal <a href="https://hris.primeprojectx.net" style="color: #c2410c; font-weight: 700;">https://hris.primeprojectx.net</a><br/>' +
+          '2. Masuk ke menu <strong>Persetujuan &amp; Pengajuan</strong><br/>' +
+          '3. Klik <strong>Ajukan Koreksi Absen Mandiri</strong> dan pilih jenis <strong>Check-In</strong>' +
+        '</div>' +
+        '<p style="margin: 14px 0 0 0; color: #64748b; font-size: 12px;">Notifikasi ini dikirimkan maksimal 1x per hari hingga pengajuan koreksi absen Anda disetujui.</p>' +
+      '</div>';
+
+    const res = await sendEmailNotification({
+      to: emp.email,
+      toName: emp.name,
+      subject,
+      html,
+      eventType: 'MISSED_CHECKIN_FOLLOWUP',
+      recipientId: emp.id,
+      metadata: { dates: sortedDates, triggerDate: todayStr }
+    });
+    if (res?.success) sentCount++;
+  }
+
+  return { skipped: false, sentCount, date: todayStr };
 }
 
 
