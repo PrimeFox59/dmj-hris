@@ -40,7 +40,7 @@ import {
   LogIn
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { Employee, ApprovalItem, AttendanceRecord, LeaveType, SystemRole, getEffectiveSystemRole, Project, KasbonRecord, KasbonRepaymentType, KasbonInstallmentSchedule } from '../types';
+import { Employee, ApprovalItem, AttendanceRecord, LeaveType, SystemRole, getEffectiveSystemRole, Project, KasbonRecord, KasbonRepaymentType, KasbonInstallmentSchedule, AnnualWorkCalendarConfig } from '../types';
 import { 
   isHrEmployee, 
   isFinanceEmployee, 
@@ -71,6 +71,7 @@ interface ApprovalHubTabProps {
   onNavigateToTab?: (tabId: string, projectId?: string) => void;
   onUpdateEmployee?: (emp: Employee) => void;
   initialSubTab?: 'list' | 'gantt';
+  workCalendar?: AnnualWorkCalendarConfig | null;
 }
 
 export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
@@ -87,7 +88,8 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
   onResetInitialOpen,
   onNavigateToTab,
   onUpdateEmployee,
-  initialSubTab = 'list'
+  initialSubTab = 'list',
+  workCalendar
 }) => {
   const currentRole: SystemRole = getEffectiveSystemRole(currentUser);
   const isHrManager = checkIsHrManager(currentUser, currentRole);
@@ -1241,6 +1243,7 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
           onUpdateEmployee={onUpdateEmployee}
           onSubmitNewLeaveRequest={onSubmitNewLeaveRequest}
           isEmbedded={true}
+          weeklyOffDays={workCalendar?.weeklyOffDays}
         />
       ) : (
         <>
@@ -3189,6 +3192,7 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
                   onManualEndDateChange={handleEndDateChange}
                   onManualDaysCountChange={handleDaysCountChange}
                   accentColor="orange"
+                  weeklyOffDays={workCalendar?.weeklyOffDays}
                 />
               )}
 

@@ -10,6 +10,7 @@ import {
   SlidersHorizontal,
   Plus
 } from 'lucide-react';
+import { formatLocalYMD } from '../utils/workDateHelper';
 
 interface LeaveCalendarDatePickerProps {
   selectedDates: string[];
@@ -23,6 +24,7 @@ interface LeaveCalendarDatePickerProps {
   onManualDaysCountChange?: (val: number) => void;
   accentColor?: 'orange' | 'teal' | 'indigo';
   disabled?: boolean;
+  weeklyOffDays?: number[];
 }
 
 const MONTH_NAMES = [
@@ -42,7 +44,8 @@ export const LeaveCalendarDatePicker: React.FC<LeaveCalendarDatePickerProps> = (
   onManualEndDateChange,
   onManualDaysCountChange,
   accentColor = 'orange',
-  disabled = false
+  disabled = false,
+  weeklyOffDays = [0, 6]
 }) => {
   // Today in Jakarta time
   const todayStr = useMemo(() => {
@@ -114,7 +117,7 @@ export const LeaveCalendarDatePicker: React.FC<LeaveCalendarDatePickerProps> = (
       const dateStr = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       const dayDate = new Date(viewYear, viewMonth, d);
       const dayOfWeek = dayDate.getDay();
-      const isWeekend = dayOfWeek === 0 || dayOfWeek === 6; // Minggu (0) atau Sabtu (6)
+      const isWeekend = weeklyOffDays.includes(dayOfWeek);
       const isToday = dateStr === todayStr;
       const isSelected = selectedDates.includes(dateStr);
 
@@ -129,7 +132,7 @@ export const LeaveCalendarDatePicker: React.FC<LeaveCalendarDatePickerProps> = (
     }
 
     return cells;
-  }, [viewYear, viewMonth, todayStr, selectedDates]);
+  }, [viewYear, viewMonth, todayStr, selectedDates, weeklyOffDays]);
 
   // Toggle single date
   const handleDateClick = (dateStr: string) => {
@@ -145,7 +148,7 @@ export const LeaveCalendarDatePicker: React.FC<LeaveCalendarDatePickerProps> = (
       const endD = new Date(end + 'T00:00:00');
 
       while (cur <= endD) {
-        newDatesSet.add(cur.toISOString().split('T')[0]);
+        newDatesSet.add(formatLocalYMD(cur));
         cur.setDate(cur.getDate() + 1);
       }
 
@@ -184,7 +187,7 @@ export const LeaveCalendarDatePicker: React.FC<LeaveCalendarDatePickerProps> = (
     if (disabled) return;
     const tom = new Date(todayStr + 'T00:00:00');
     tom.setDate(tom.getDate() + 1);
-    const tomStr = tom.toISOString().split('T')[0];
+    const tomStr = formatLocalYMD(tom);
     if (!selectedDates.includes(tomStr)) {
       onChange([...selectedDates, tomStr].sort());
     }
@@ -343,7 +346,8 @@ export const LeaveCalendarDatePicker: React.FC<LeaveCalendarDatePickerProps> = (
         {/* Days Header */}
         <div className="grid grid-cols-7 gap-1 text-center mb-1">
           {DAY_HEADERS.map((day, idx) => {
-            const isWeekend = idx === 5 || idx === 6; // Sab or Min
+            const dayOfWeek = (idx + 1) % 7;
+            const isWeekend = weeklyOffDays.includes(dayOfWeek);
             return (
               <div
                 key={day}

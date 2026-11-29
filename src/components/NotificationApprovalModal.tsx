@@ -38,7 +38,7 @@ import {
   LogOut
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { Employee, ApprovalItem, AttendanceRecord, LeaveType, SystemRole, getEffectiveSystemRole, Project, KasbonRecord, KasbonRepaymentType, KasbonInstallmentSchedule } from '../types';
+import { Employee, ApprovalItem, AttendanceRecord, LeaveType, SystemRole, getEffectiveSystemRole, Project, KasbonRecord, KasbonRepaymentType, KasbonInstallmentSchedule, AnnualWorkCalendarConfig } from '../types';
 import { 
   isItemWithinUserAuthority, 
   isFinanceEmployee, 
@@ -67,6 +67,7 @@ interface NotificationApprovalModalProps {
   onRequestRevision: (id: string, reviewerNote?: string) => void;
   onSubmitNewLeaveRequest: (item: ApprovalItem) => void;
   onNavigateToTab?: (tabId: string) => void;
+  workCalendar?: AnnualWorkCalendarConfig | null;
 }
 
 export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps> = ({
@@ -81,7 +82,8 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
   onReject,
   onRequestRevision,
   onSubmitNewLeaveRequest,
-  onNavigateToTab
+  onNavigateToTab,
+  workCalendar
 }) => {
   const currentRole: SystemRole = getEffectiveSystemRole(currentUser);
   const isHrManager = Boolean(
@@ -2544,6 +2546,7 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
                     onManualEndDateChange={handleEndDateChange}
                     onManualDaysCountChange={handleDaysCountChange}
                     accentColor="orange"
+                    weeklyOffDays={workCalendar?.weeklyOffDays}
                   />
 
                   <div className="text-xs">

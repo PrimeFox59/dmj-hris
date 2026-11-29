@@ -1,5 +1,6 @@
-import { Employee, Project, PayrollRecord, SalaryRuleConfig, AttendanceRecord, ProjectPayrollAllocation, getEmployeeAssignedProjects, KasbonRecord, SalaryDailyDivisorMode } from '../types';
+import { Employee, Project, PayrollRecord, SalaryRuleConfig, AttendanceRecord, ProjectPayrollAllocation, getEmployeeAssignedProjects, KasbonRecord, SalaryDailyDivisorMode, ApprovalItem } from '../types';
 import { getPtkpDetails, resolvePtkpStatus } from './taxHelper';
+import { matchesEmployeeRecord, parseLocalYMD, resolveApprovalDates } from './workDateHelper';
 
 export function formatIDR(amount: number, isMasked: boolean = false): string {
   if (isMasked) {
@@ -41,10 +42,13 @@ export function resolveDailySalaryDivisor(
 ): DailySalaryDivisorResult {
   const isOffice = isEmployeeInOffice(employee, projects);
   const assignedProject = projects?.find(p => p.id === employee.assignedProjectId || p.code === employee.assignedProjectId);
+  const hasCustomWorkingDays = customWorkingDays !== undefined && customWorkingDays > 0;
 
   if (isOffice) {
     const mode: SalaryDailyDivisorMode = rules?.officeDailyDivisorMode || 'OFFICE_WORKING_DAYS';
-    const workingDays = customWorkingDays || rules?.standardWorkDaysPerMonth || 22;
+    const workingDays = hasCustomWorkingDays
+      ? customWorkingDays
+      : (rules?.standardWorkDaysPerMonth || 22);
     let divisorDays = 22;
 
     if (mode === 'OFFICE_WORKING_DAYS') {
@@ -78,21 +82,22 @@ export function resolveDailySalaryDivisor(
     const projectPayrollRule = assignedProject?.customRules?.payrollRule;
     const mode: SalaryDailyDivisorMode = projectPayrollRule?.dailyDivisorMode || rules?.projectDailyDivisorMode || 'CALENDAR_30';
     let divisorDays = 30;
-    let workingDays = rules?.projectStandardWorkDaysPerMonth || 25;
 
     if (mode === 'CALENDAR_30') {
       divisorDays = 30;
-      workingDays = 30;
     } else if (mode === 'PROJECT_25') {
       divisorDays = 25;
-      workingDays = 25;
     } else if (mode === 'OFFICE_WORKING_DAYS') {
-      divisorDays = customWorkingDays || rules?.standardWorkDaysPerMonth || 22;
-      workingDays = divisorDays;
+      divisorDays = hasCustomWorkingDays ? customWorkingDays : (rules?.standardWorkDaysPerMonth || 22);
     } else if (mode === 'CUSTOM') {
       divisorDays = projectPayrollRule?.customDailyDivisorDays || rules?.projectDailyDivisorDays || 30;
-      workingDays = rules?.projectStandardWorkDaysPerMonth || divisorDays;
     }
+
+    const workingDays = hasCustomWorkingDays
+      ? customWorkingDays
+      : mode === 'OFFICE_WORKING_DAYS'
+      ? (rules?.standardWorkDaysPerMonth || divisorDays)
+      : (rules?.projectStandardWorkDaysPerMonth || divisorDays);
 
     const projectName = assignedProject?.name || 'Site Proyek';
     const explanation = mode === 'CALENDAR_30'
@@ -173,6 +178,8 @@ export function isEmployeeInOffice(employee: Employee, projects: Project[] = [])
   return false;
 }
 
+const NON_PRESENT_ATTENDANCE_STATUSES = new Set<string>(['LEAVE', 'SICK', 'PERMIT', 'ALPA']);
+
 export function calculateEmployeePayroll(
   employee: Employee,
   attendances: AttendanceRecord[],
@@ -183,16 +190,19 @@ export function calculateEmployeePayroll(
   endDate?: string,
   customWorkingDays?: number,
   auditOverride?: EmployeeAuditOverride,
-  activeKasbonRecords?: KasbonRecord[]
+  activeKasbonRecords?: KasbonRecord[],
+  approvals?: ApprovalItem[],
+  weeklyOffDays?: number[]
 ): PayrollRecord {
+  const normStart = startDate ? startDate.slice(0, 10) : undefined;
+  const normEnd = endDate ? endDate.slice(0, 10) : undefined;
+
   // Filter attendance records by employee and optional date range [startDate, endDate]
   const rawEmpAttendances = attendances.filter(a => {
-    const idMatch = a.employeeId === employee.id;
-    const nikMatch = Boolean(employee.nik && a.employeeNik === employee.nik);
-    const nameMatch = Boolean(a.employeeName && employee.name && a.employeeName.trim().toLowerCase() === employee.name.trim().toLowerCase());
-    if (!idMatch && !nikMatch && !nameMatch) return false;
-    if (startDate && a.date < startDate) return false;
-    if (endDate && a.date > endDate) return false;
+    if (!matchesEmployeeRecord(employee, a)) return false;
+    const attDate = a.date ? a.date.slice(0, 10) : '';
+    if (normStart && attDate < normStart) return false;
+    if (normEnd && attDate > normEnd) return false;
     return true;
   });
 
@@ -203,32 +213,152 @@ export function calculateEmployeePayroll(
     const existing = uniqueAttendanceByDate.get(dateKey);
     if (!existing) {
       uniqueAttendanceByDate.set(dateKey, a);
-    } else if ((existing.isLate && !a.isLate) || (existing.approvalStatus !== 'APPROVED' && a.approvalStatus === 'APPROVED')) {
+    } else if (
+      (NON_PRESENT_ATTENDANCE_STATUSES.has(existing.status) && !NON_PRESENT_ATTENDANCE_STATUSES.has(a.status)) ||
+      (existing.isLate && !a.isLate) ||
+      (existing.approvalStatus !== 'APPROVED' && a.approvalStatus === 'APPROVED')
+    ) {
       uniqueAttendanceByDate.set(dateKey, a);
     }
   });
   const empAttendances = Array.from(uniqueAttendanceByDate.values());
+  const presentAttendances = empAttendances.filter(a => !NON_PRESENT_ATTENDANCE_STATUSES.has(a.status));
+  const presentDateSet = new Set(
+    presentAttendances.map(a => (a.date || '').slice(0, 10)).filter(Boolean)
+  );
 
   const divisorInfo = resolveDailySalaryDivisor(employee, projects, rules, customWorkingDays);
   const workingDays = divisorInfo.workingDays;
   const dailyDivisor = divisorInfo.dailyDivisor;
   const isOffice = divisorInfo.isOffice;
 
-  // Actual count: STRICTLY REAL ATTENDANCES (NO DUMMY FALLBACK)
-  const actualPresentDays = empAttendances.length;
+  // Actual count: STRICTLY REAL PRESENT ATTENDANCES (NO DUMMY FALLBACK)
+  const actualPresentDays = presentAttendances.length;
 
   const presentDays = auditOverride?.presentDays !== undefined 
     ? auditOverride.presentDays 
     : actualPresentDays;
 
-  // Leave in this specific cutoff period (defaults to 0 unless audited/approved for this period)
-  const leaveDays = auditOverride?.leaveDays !== undefined 
-    ? auditOverride.leaveDays 
-    : 0;
+  // Compute paid leave & unpaid leave days from APPROVED approvals within [startDate, endDate]
+  const offDaysSet = Array.isArray(weeklyOffDays) && weeklyOffDays.length > 0 ? new Set(weeklyOffDays) : null;
+  const isWorkingDate = (dStr: string): boolean => {
+    if (!offDaysSet) return true;
+    const dt = parseLocalYMD(dStr);
+    return dt ? !offDaysSet.has(dt.getDay()) : true;
+  };
+  const isInPeriodRange = (dStr: string): boolean => {
+    if (normStart && dStr < normStart) return false;
+    if (normEnd && dStr > normEnd) return false;
+    return true;
+  };
 
-  const unpaidLeaveDays = auditOverride?.unpaidLeaveDays !== undefined 
-    ? auditOverride.unpaidLeaveDays 
-    : 0;
+  const paidLeaveDateSet = new Set<string>();
+  const unpaidLeaveDateSet = new Set<string>();
+
+  if (Array.isArray(approvals) && approvals.length > 0) {
+    approvals.forEach(a => {
+      if (a.status !== 'APPROVED') return;
+      if (!matchesEmployeeRecord(employee, a)) return;
+
+      const isSick = a.leaveType === 'CUTI_SAKIT' || (a.type === 'PERMIT' && Boolean(a.title?.toLowerCase().includes('sakit')));
+      const isLeaveType = a.type === 'LEAVE';
+      const isPermitType = a.type === 'PERMIT';
+      if (!isLeaveType && !isPermitType && !isSick) return;
+
+      const allWorkingDates = resolveApprovalDates(a).filter(isWorkingDate);
+      if (allWorkingDates.length === 0) return;
+
+      const datesInRange = allWorkingDates.filter(isInPeriodRange);
+      if (datesInRange.length === 0) return;
+
+      const explicitUnpaid = Math.max(0, Number(a.unpaidLeaveDays) || 0);
+
+      if (isLeaveType || isSick) {
+        if (explicitUnpaid > 0) {
+          // Proportional/capped unpaid days: earlier days covered by quota, trailing days unpaid
+          const unpaidTotal = (a.coveredByQuotaDays !== undefined && a.coveredByQuotaDays + explicitUnpaid === allWorkingDates.length)
+            ? explicitUnpaid
+            : Math.min(allWorkingDates.length, explicitUnpaid);
+          const paidTotal = Math.max(0, allWorkingDates.length - unpaidTotal);
+          allWorkingDates.forEach((dStr, idx) => {
+            if (!isInPeriodRange(dStr) || presentDateSet.has(dStr)) return;
+            if (idx < paidTotal) {
+              paidLeaveDateSet.add(dStr);
+            } else {
+              unpaidLeaveDateSet.add(dStr);
+            }
+          });
+        } else {
+          datesInRange.forEach(dStr => {
+            if (!presentDateSet.has(dStr)) {
+              paidLeaveDateSet.add(dStr);
+            }
+          });
+        }
+      } else {
+        // Non-sick PERMIT: unpaid if explicit unpaidLeaveDays / over-quota / unpaid title / non-dispensation permit without quota coverage
+        const titleLower = (a.title || '').toLowerCase();
+        const isPermitUnpaid =
+          explicitUnpaid > 0 ||
+          Boolean(a.isOverQuota) ||
+          titleLower.includes('unpaid') ||
+          titleLower.includes('potong gaji') ||
+          titleLower.includes('tanpa upah') ||
+          (a.unpaidLeaveDays === undefined && !a.coveredByQuotaDays && !a.leaveDeductionWaived && a.leaveType !== 'IZIN_DUKA' && !/dispensasi|duka|resmi/i.test(titleLower));
+
+        if (isPermitUnpaid) {
+          if (explicitUnpaid > 0 && explicitUnpaid < allWorkingDates.length) {
+            const unpaidTotal = Math.min(allWorkingDates.length, explicitUnpaid);
+            const paidTotal = Math.max(0, allWorkingDates.length - unpaidTotal);
+            allWorkingDates.forEach((dStr, idx) => {
+              if (!isInPeriodRange(dStr) || presentDateSet.has(dStr)) return;
+              if (idx < paidTotal) {
+                paidLeaveDateSet.add(dStr);
+              } else {
+                unpaidLeaveDateSet.add(dStr);
+              }
+            });
+          } else {
+            datesInRange.forEach(dStr => {
+              if (!presentDateSet.has(dStr)) {
+                unpaidLeaveDateSet.add(dStr);
+              }
+            });
+          }
+        } else {
+          datesInRange.forEach(dStr => {
+            if (!presentDateSet.has(dStr)) {
+              paidLeaveDateSet.add(dStr);
+            }
+          });
+        }
+      }
+    });
+  }
+
+  // Also include HR-corrected attendance records with LEAVE/SICK/PERMIT not already covered by approvals
+  empAttendances.forEach(att => {
+    const dStr = (att.date || '').slice(0, 10);
+    if (!dStr || !isWorkingDate(dStr) || presentDateSet.has(dStr)) return;
+    if (paidLeaveDateSet.has(dStr) || unpaidLeaveDateSet.has(dStr)) return;
+    if (att.status === 'LEAVE' || att.status === 'SICK') {
+      paidLeaveDateSet.add(dStr);
+    } else if (att.status === 'PERMIT') {
+      unpaidLeaveDateSet.add(dStr);
+    }
+  });
+
+  // Ensure disjoint sets (paid leave takes precedence if overlapping on same date)
+  paidLeaveDateSet.forEach(dStr => {
+    unpaidLeaveDateSet.delete(dStr);
+  });
+
+  const actualLeaveDays = paidLeaveDateSet.size;
+  const actualUnpaidLeaveDays = unpaidLeaveDateSet.size;
+
+  const leaveDays = auditOverride?.leaveDays ?? actualLeaveDays;
+
+  const unpaidLeaveDays = auditOverride?.unpaidLeaveDays ?? actualUnpaidLeaveDays;
 
   // Gaji Pokok Harian (Ditentukan Finance / Audit Override atau Otomatis Gaji Pokok / Pembagi Hari Kerja)
   const defaultDailyBase = Math.round(employee.baseSalary / Math.max(1, dailyDivisor));
@@ -254,9 +384,9 @@ export function calculateEmployeePayroll(
     return a.approvalStatus === 'APPROVED';
   };
 
-  const allLates = empAttendances.filter(a => a.isLate);
-  const waivedLates = empAttendances.filter(a => a.isLate && isLateWaived(a));
-  const penalizedLates = empAttendances.filter(a => a.isLate && !isLateWaived(a));
+  const allLates = presentAttendances.filter(a => a.isLate);
+  const waivedLates = presentAttendances.filter(a => a.isLate && isLateWaived(a));
+  const penalizedLates = presentAttendances.filter(a => a.isLate && !isLateWaived(a));
   const lateDays = auditOverride?.lateDays !== undefined ? auditOverride.lateDays : allLates.length;
 
   let totalLateMinutes = 0;

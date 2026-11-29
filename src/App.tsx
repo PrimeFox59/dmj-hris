@@ -2024,6 +2024,7 @@ export function App() {
             attendances={isStaffUser ? attendances.filter(a => a.employeeId === currentUser.id) : attendances}
             approvals={approvals}
             salaryRules={salaryRules}
+            workCalendar={workCalendar}
             onSubmitNewLeaveRequest={handleSubmitNewLeaveRequest}
             onNavigateToTab={handleNavigateToTab}
             initialSubView={dashboardSubView}
@@ -2081,6 +2082,7 @@ export function App() {
             onNavigateToTab={handleNavigateToTab}
             onUpdateEmployee={handleUpdateEmployee}
             initialSubTab={activeTab === 'leave_gantt' ? 'gantt' : 'list'}
+            workCalendar={workCalendar}
           />
         )}
 
@@ -2320,6 +2322,7 @@ export function App() {
         onRequestRevision={handleRequestRevision}
         onSubmitNewLeaveRequest={handleSubmitNewLeaveRequest}
         onNavigateToTab={handleNavigateToTab}
+        workCalendar={workCalendar}
       />
 
       {/* Native PWA Mobile Install Banner */}

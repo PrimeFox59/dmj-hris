@@ -36,6 +36,7 @@ import {
 } from '../types';
 import { getEmployeeProjectSchedule } from '../utils/scheduleHelper';
 import { api } from '../services/api';
+import { getNationalHolidays, matchesEmployeeRecord, resolveApprovalDates } from '../utils/workDateHelper';
 
 export interface AttendanceCalendarModalProps {
   isOpen: boolean;
@@ -95,24 +96,6 @@ const MONTH_NAMES_ID = [
 
 const DAY_NAMES_HEADER = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
 
-const getNationalHolidays = (year: number): Record<string, string> => ({
-  [`${year}-01-01`]: 'Tahun Baru Masehi',
-  [`${year}-01-29`]: 'Tahun Baru Imlek',
-  [`${year}-03-20`]: 'Hari Raya Nyepi',
-  [`${year}-03-21`]: 'Hari Raya Idul Fitri (Hari 1)',
-  [`${year}-03-22`]: 'Hari Raya Idul Fitri (Hari 2)',
-  [`${year}-04-03`]: 'Wafat Yesus Kristus',
-  [`${year}-05-01`]: 'Hari Buruh Internasional',
-  [`${year}-05-14`]: 'Kenaikan Yesus Kristus',
-  [`${year}-05-31`]: 'Hari Raya Waisak',
-  [`${year}-06-01`]: 'Hari Lahir Pancasila',
-  [`${year}-06-27`]: 'Hari Raya Idul Adha',
-  [`${year}-07-16`]: 'Tahun Baru Islam',
-  [`${year}-08-17`]: 'Hari Kemerdekaan RI',
-  [`${year}-09-25`]: 'Maulid Nabi Muhammad SAW',
-  [`${year}-12-25`]: 'Hari Raya Natal'
-});
-
 export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = ({
   isOpen,
   onClose,
@@ -136,7 +119,7 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
 
   // Fetch HR Annual Work Calendar from backend if not passed in props
   useEffect(() => {
-    if (propCalendar) {
+    if (propCalendar && (!propCalendar.year || propCalendar.year === selectedYear)) {
       setActiveWorkCalendar(propCalendar);
       return;
     }
@@ -170,21 +153,11 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
 
   // Employee personal attendances & approvals
   const empAttendances = useMemo(() => {
-    return attendances.filter(a => {
-      const idMatch = a.employeeId === employee.id;
-      const nikMatch = Boolean(employee.nik && a.employeeNik === employee.nik);
-      const nameMatch = Boolean(a.employeeName && employee.name && a.employeeName.trim().toLowerCase() === employee.name.trim().toLowerCase());
-      return idMatch || nikMatch || nameMatch;
-    });
+    return attendances.filter(a => matchesEmployeeRecord(employee, a));
   }, [attendances, employee]);
 
   const empApprovals = useMemo(() => {
-    return approvals.filter(a => {
-      const idMatch = a.employeeId === employee.id;
-      const nikMatch = Boolean(employee.nik && a.employeeNik === employee.nik);
-      const nameMatch = Boolean(a.employeeName && employee.name && a.employeeName.trim().toLowerCase() === employee.name.trim().toLowerCase());
-      return idMatch || nikMatch || nameMatch;
-    });
+    return approvals.filter(a => matchesEmployeeRecord(employee, a));
   }, [approvals, employee]);
 
   // Calculate days for the selected month
@@ -242,9 +215,9 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
       // Find approved leave/permit/sick request
       const approvedLeave = empApprovals.find(app => {
         if (app.status !== 'APPROVED') return false;
-        const start = app.startDate?.slice(0, 10);
-        const end = (app.endDate || app.startDate)?.slice(0, 10);
-        return dateStr >= start && dateStr <= end;
+        const isSick = app.leaveType === 'CUTI_SAKIT' || (app.type === 'PERMIT' && Boolean(app.title?.toLowerCase().includes('sakit')));
+        if (app.type !== 'LEAVE' && app.type !== 'PERMIT' && !isSick) return false;
+        return resolveApprovalDates(app).includes(dateStr);
       });
 
       // Parse check-in and check-out
@@ -716,7 +689,7 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                   {/* Day Names Header */}
                   <div className="grid grid-cols-7 bg-slate-100/80 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-center py-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider font-mono-code">
                     {DAY_NAMES_HEADER.map((d, i) => (
-                      <div key={d} className={i >= 5 ? 'text-rose-500 font-black' : ''}>
+                      <div key={d} className={weeklyOffDays.includes((i + 1) % 7) ? 'text-rose-500 font-black' : ''}>
                         {d}
                       </div>
                     ))}
@@ -824,7 +797,7 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                             <span className={`text-xs font-mono-code font-bold ${
                               d.isToday
                                 ? 'w-5 h-5 rounded-full bg-[#FF6B00] text-white flex items-center justify-center font-black shadow-xs'
-                                : d.dayOfWeek === 0 || d.dayOfWeek === 6
+                                : d.isWeeklyOff || d.isNationalHoliday
                                 ? 'text-rose-500'
                                 : 'text-slate-700 dark:text-slate-300'
                             }`}>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import {
   SlidersHorizontal,
@@ -56,6 +56,17 @@ export const PayrollDailyDivisorSettingsModal: React.FC<PayrollDailyDivisorSetti
   // Simulation state
   const [sampleSalary, setSampleSalary] = useState<number>(10000000);
   const [savedToast, setSavedToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setOfficeMode(salaryRules.officeDailyDivisorMode || 'OFFICE_WORKING_DAYS');
+    setOfficeCustomDays(salaryRules.officeDailyDivisorDays || 22);
+    setProjectMode(salaryRules.projectDailyDivisorMode || 'CALENDAR_30');
+    setProjectCustomDays(salaryRules.projectDailyDivisorDays || 30);
+    setProjectStandardDays(salaryRules.projectStandardWorkDaysPerMonth || 25);
+    setOfficeStandardDays(salaryRules.standardWorkDaysPerMonth || 22);
+    setSavedToast(null);
+  }, [isOpen, salaryRules]);
 
   if (!isOpen) return null;
 

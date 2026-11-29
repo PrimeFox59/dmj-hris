@@ -25,8 +25,9 @@ import {
   Check,
   AlertCircle
 } from 'lucide-react';
-import { Employee, Project, AttendanceRecord, AttendanceStatus, SalaryRuleConfig } from '../types';
+import { Employee, Project, AttendanceRecord, AttendanceStatus, SalaryRuleConfig, AnnualWorkCalendarConfig, ApprovalItem } from '../types';
 import { api } from '../services/api';
+import { formatLocalYMD, parseLocalYMD, getNationalHolidays, matchesEmployeeRecord, resolveApprovalDates } from '../utils/workDateHelper';
 
 interface EmployeeTimesheetDetailModalProps {
   isOpen: boolean;
@@ -34,6 +35,8 @@ interface EmployeeTimesheetDetailModalProps {
   employee: Employee;
   project?: Project;
   attendances: AttendanceRecord[];
+  approvals?: ApprovalItem[];
+  workCalendar?: AnnualWorkCalendarConfig | null;
   startDate: string; // YYYY-MM-DD
   endDate: string;   // YYYY-MM-DD
   currentUser: Employee;
@@ -47,8 +50,11 @@ interface DailyTimesheetItem {
   dayName: string;
   dayNumber: number;
   isWeekend: boolean;
+  isWeeklyOff?: boolean;
+  isHoliday?: boolean;
+  holidayName?: string;
   record?: AttendanceRecord;
-  status: AttendanceStatus | 'WEEKEND';
+  status: AttendanceStatus | 'WEEKEND' | 'HOLIDAY' | 'UPCOMING';
   checkInTime: string;
   checkOutTime: string;
   workDuration: string;
@@ -76,6 +82,8 @@ export const EmployeeTimesheetDetailModal: React.FC<EmployeeTimesheetDetailModal
   employee,
   project,
   attendances,
+  approvals = [],
+  workCalendar,
   startDate,
   endDate,
   currentUser,
@@ -115,37 +123,63 @@ export const EmployeeTimesheetDetailModal: React.FC<EmployeeTimesheetDetailModal
   // Success Notification Banner
   const [notificationMsg, setNotificationMsg] = useState<string | null>(null);
 
+  const weeklyOffDays = useMemo(() => {
+    return (workCalendar?.weeklyOffDays && workCalendar.weeklyOffDays.length > 0)
+      ? workCalendar.weeklyOffDays
+      : [0, 6];
+  }, [workCalendar]);
+
   // Map dates in range [startDate, endDate]
   const timesheetDays: DailyTimesheetItem[] = useMemo(() => {
-    if (!startDate || !endDate) return [];
+    const startParsed = parseLocalYMD(startDate);
+    const endParsed = parseLocalYMD(endDate);
+    if (!startParsed || !endParsed || startParsed > endParsed) return [];
 
     const items: DailyTimesheetItem[] = [];
-    const curr = new Date(startDate);
-    const end = new Date(endDate);
+    const curr = new Date(startParsed.getFullYear(), startParsed.getMonth(), startParsed.getDate());
+    const end = new Date(endParsed.getFullYear(), endParsed.getMonth(), endParsed.getDate());
+    const todayStr = formatLocalYMD(new Date());
 
-    const empAttendances = attendances.filter(a => {
-      const idMatch = a.employeeId === employee.id;
-      const nikMatch = Boolean(employee.nik && a.employeeNik && a.employeeNik.toLowerCase() === employee.nik.toLowerCase());
-      const nameMatch = Boolean(employee.name && a.employeeName && a.employeeName.trim().toLowerCase() === employee.name.trim().toLowerCase());
-      return idMatch || nikMatch || nameMatch;
+    const empAttendances = attendances.filter(a => matchesEmployeeRecord(employee, a));
+
+    // Map APPROVED LEAVE / CUTI_SAKIT / PERMIT dates to approval record
+    const approvedLeaveByDate = new Map<string, ApprovalItem>();
+    (approvals || []).forEach(app => {
+      if (app.status !== 'APPROVED') return;
+      if (!matchesEmployeeRecord(employee, app)) return;
+      const isSick = app.leaveType === 'CUTI_SAKIT' || (app.type === 'PERMIT' && Boolean(app.title?.toLowerCase().includes('sakit')));
+      if (app.type !== 'LEAVE' && app.type !== 'PERMIT' && !isSick) return;
+      resolveApprovalDates(app).forEach(dStr => {
+        if (!approvedLeaveByDate.has(dStr)) {
+          approvedLeaveByDate.set(dStr, app);
+        }
+      });
     });
 
+    const holidaysByYear = new Map<number, Record<string, string>>();
     const dayNames = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
     while (curr <= end) {
       const year = curr.getFullYear();
-      const month = String(curr.getMonth() + 1).padStart(2, '0');
-      const day = String(curr.getDate()).padStart(2, '0');
-      const dateStr = `${year}-${month}-${day}`;
+      const dateStr = formatLocalYMD(curr);
 
       const dayOfWeek = curr.getDay();
-      const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+      const isWeeklyOff = weeklyOffDays.includes(dayOfWeek);
+      let holidaysForYear = holidaysByYear.get(year);
+      if (!holidaysForYear) {
+        holidaysForYear = getNationalHolidays(year);
+        holidaysByYear.set(year, holidaysForYear);
+      }
+      const holidayName = holidaysForYear[dateStr];
+      const isHoliday = Boolean(holidayName);
+      const isOffDay = isWeeklyOff || isHoliday;
       const dayName = dayNames[dayOfWeek];
 
       // Find real recorded attendance
-      const record = empAttendances.find(a => a.date === dateStr);
+      const record = empAttendances.find(a => (a.date || '').slice(0, 10) === dateStr);
+      const approvedLeave = approvedLeaveByDate.get(dateStr);
 
-      if (record) {
+      if (record && !(record.status === 'ALPA' && !record.isHrCorrected && approvedLeave)) {
         // Calculate duration
         let durationStr = '-';
         if (record.checkInTime && record.checkOutTime) {
@@ -176,7 +210,10 @@ export const EmployeeTimesheetDetailModal: React.FC<EmployeeTimesheetDetailModal
           date: dateStr,
           dayName,
           dayNumber: curr.getDate(),
-          isWeekend,
+          isWeekend: isOffDay,
+          isWeeklyOff,
+          isHoliday,
+          holidayName,
           record,
           status: record.status,
           checkInTime: record.checkInTime || '-',
@@ -196,58 +233,112 @@ export const EmployeeTimesheetDetailModal: React.FC<EmployeeTimesheetDetailModal
           hrCorrectedBy: record.hrCorrectedBy,
           hrCorrectedAt: record.hrCorrectedAt
         });
+      } else if (isOffDay) {
+        items.push({
+          date: dateStr,
+          dayName,
+          dayNumber: curr.getDate(),
+          isWeekend: true,
+          isWeeklyOff,
+          isHoliday,
+          holidayName,
+          status: isHoliday ? 'HOLIDAY' : 'WEEKEND',
+          checkInTime: '-',
+          checkOutTime: '-',
+          workDuration: 'Libur',
+          isLate: false,
+          lateMinutes: 0,
+          locationText: isHoliday ? `Libur Nasional: ${holidayName}` : 'Hari Libur Mingguan',
+          inGeofence: false,
+          distanceMeters: 0,
+          isHrCorrected: false
+        });
+      } else if (approvedLeave) {
+        const isSick = approvedLeave.leaveType === 'CUTI_SAKIT' || (approvedLeave.type === 'PERMIT' && Boolean(approvedLeave.title?.toLowerCase().includes('sakit')));
+        const leaveStatus: AttendanceStatus = isSick
+          ? 'SICK'
+          : approvedLeave.type === 'LEAVE'
+          ? 'LEAVE'
+          : 'PERMIT';
+
+        items.push({
+          date: dateStr,
+          dayName,
+          dayNumber: curr.getDate(),
+          isWeekend: false,
+          isWeeklyOff: false,
+          isHoliday: false,
+          status: leaveStatus,
+          checkInTime: '-',
+          checkOutTime: '-',
+          workDuration: isSick ? 'Sakit (SKD)' : leaveStatus === 'LEAVE' ? 'Cuti Resmi' : 'Izin Resmi',
+          isLate: false,
+          lateMinutes: 0,
+          locationText: approvedLeave.title || (isSick ? 'Cuti Sakit Disetujui' : leaveStatus === 'LEAVE' ? 'Cuti Resmi Disetujui' : 'Izin Resmi Disetujui'),
+          inGeofence: false,
+          distanceMeters: 0,
+          isHrCorrected: false
+        });
+      } else if (dateStr > todayStr) {
+        items.push({
+          date: dateStr,
+          dayName,
+          dayNumber: curr.getDate(),
+          isWeekend: false,
+          isWeeklyOff: false,
+          isHoliday: false,
+          status: 'UPCOMING',
+          checkInTime: '-',
+          checkOutTime: '-',
+          workDuration: '-',
+          isLate: false,
+          lateMinutes: 0,
+          locationText: 'Hari Kerja Mendatang',
+          inGeofence: false,
+          distanceMeters: 0,
+          isHrCorrected: false
+        });
       } else {
-        // If not in recorded data
-        if (isWeekend) {
-          items.push({
-            date: dateStr,
-            dayName,
-            dayNumber: curr.getDate(),
-            isWeekend: true,
-            status: 'WEEKEND',
-            checkInTime: '-',
-            checkOutTime: '-',
-            workDuration: 'Libur',
-            isLate: false,
-            lateMinutes: 0,
-            locationText: 'Hari Libur Akhir Pekan',
-            inGeofence: false,
-            distanceMeters: 0,
-            isHrCorrected: false
-          });
-        } else {
-          items.push({
-            date: dateStr,
-            dayName,
-            dayNumber: curr.getDate(),
-            isWeekend: false,
-            status: 'ALPA',
-            checkInTime: '-',
-            checkOutTime: '-',
-            workDuration: '-',
-            isLate: false,
-            lateMinutes: 0,
-            photoInUrl: undefined,
-            photoOutUrl: undefined,
-            locationText: 'Belum Ada Data Presensi',
-            inGeofence: false,
-            distanceMeters: 0,
-            isHrCorrected: false
-          });
-        }
+        items.push({
+          date: dateStr,
+          dayName,
+          dayNumber: curr.getDate(),
+          isWeekend: false,
+          isWeeklyOff: false,
+          isHoliday: false,
+          status: 'ALPA',
+          checkInTime: '-',
+          checkOutTime: '-',
+          workDuration: '-',
+          isLate: false,
+          lateMinutes: 0,
+          photoInUrl: undefined,
+          photoOutUrl: undefined,
+          locationText: 'Belum Ada Data Presensi',
+          inGeofence: false,
+          distanceMeters: 0,
+          isHrCorrected: false
+        });
       }
 
       curr.setDate(curr.getDate() + 1);
     }
 
     return items;
-  }, [startDate, endDate, attendances, employee, project]);
+  }, [startDate, endDate, attendances, approvals, employee, project, weeklyOffDays]);
 
   // Statistics Summary
   const stats = useMemo(() => {
     const weekdays = timesheetDays.filter(d => !d.isWeekend);
     const totalWorkingDays = weekdays.length;
-    const presentCount = weekdays.filter(d => d.status === 'ON_TIME' || d.status === 'LATE' || d.status === 'WFH_APPROVED' || d.status === 'DINAS_LUAR_PENDING').length;
+    const presentCount = weekdays.filter(d =>
+      d.status === 'ON_TIME' ||
+      d.status === 'LATE' ||
+      d.status === 'WFH_APPROVED' ||
+      d.status === 'DINAS_LUAR_PENDING' ||
+      d.status === 'DINAS_LUAR' ||
+      d.status === 'OUT_OF_GEOFENCE'
+    ).length;
     const lateCount = weekdays.filter(d => d.status === 'LATE' || d.isLate).length;
     const totalLateMinutes = weekdays.reduce((acc, d) => acc + (d.lateMinutes || 0), 0);
     const leaveCount = weekdays.filter(d => d.status === 'LEAVE' || d.status === 'SICK' || d.status === 'PERMIT').length;
@@ -303,7 +394,11 @@ export const EmployeeTimesheetDetailModal: React.FC<EmployeeTimesheetDetailModal
   // Open Correction Sub-Modal
   const handleOpenCorrection = (item: DailyTimesheetItem) => {
     setCorrectingItem(item);
-    setCorrStatus(item.status === 'WEEKEND' ? 'ON_TIME' : item.status);
+    setCorrStatus(
+      item.status === 'WEEKEND' || item.status === 'HOLIDAY' || item.status === 'UPCOMING'
+        ? 'ON_TIME'
+        : item.status
+    );
     setCorrCheckIn(item.checkInTime !== '-' ? item.checkInTime : '08:00');
     setCorrCheckOut(item.checkOutTime !== '-' ? item.checkOutTime : '17:00');
     setCorrLateMinutes(item.lateMinutes || 0);
@@ -455,7 +550,7 @@ export const EmployeeTimesheetDetailModal: React.FC<EmployeeTimesheetDetailModal
   };
 
   // Helper status color rendering
-  const renderStatusBadge = (status: AttendanceStatus | 'WEEKEND', isHrCorrected: boolean) => {
+  const renderStatusBadge = (status: DailyTimesheetItem['status'], isHrCorrected: boolean) => {
     switch (status) {
       case 'ON_TIME':
         return (
@@ -492,16 +587,37 @@ export const EmployeeTimesheetDetailModal: React.FC<EmployeeTimesheetDetailModal
             Izin Pribadi
           </span>
         );
+      case 'DINAS_LUAR':
       case 'DINAS_LUAR_PENDING':
         return (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold font-mono-code">
             Dinas Luar
           </span>
         );
+      case 'OUT_OF_GEOFENCE':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200 text-[10px] font-bold font-mono-code">
+            Luar Geofence
+            {isHrCorrected && <span className="text-[8px] bg-orange-200 px-1 rounded text-orange-900 font-sans">HR</span>}
+          </span>
+        );
       case 'WFH_APPROVED':
         return (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-bold font-mono-code">
             WFH Sah
+          </span>
+        );
+      case 'UPCOMING':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-medium font-mono-code">
+            <Clock className="w-3 h-3 text-slate-400" />
+            Mendatang
+          </span>
+        );
+      case 'HOLIDAY':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 border border-rose-200 text-[10px] font-semibold font-mono-code">
+            Libur Nasional
           </span>
         );
       case 'ALPA':
@@ -515,7 +631,7 @@ export const EmployeeTimesheetDetailModal: React.FC<EmployeeTimesheetDetailModal
       default:
         return (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] font-medium font-mono-code">
-            Libur Akhir Pekan
+            Libur Mingguan
           </span>
         );
     }
@@ -895,12 +1011,22 @@ export const EmployeeTimesheetDetailModal: React.FC<EmployeeTimesheetDetailModal
                   <div
                     key={d}
                     className={`py-2 text-center font-mono-code font-bold text-xs rounded-xl ${
-                      i === 0 || i === 6 ? 'bg-slate-200/70 text-slate-500' : 'bg-slate-800 text-white'
+                      weeklyOffDays.includes(i) ? 'bg-slate-200/70 text-slate-500' : 'bg-slate-800 text-white'
                     }`}
                   >
                     {d}
                   </div>
                 ))}
+
+                {/* Leading Blank Cells to Align Start Date to Weekday Column */}
+                {(() => {
+                  const firstDayOfWeek = timesheetDays.length > 0
+                    ? (parseLocalYMD(timesheetDays[0].date)?.getDay() ?? 0)
+                    : 0;
+                  return Array.from({ length: firstDayOfWeek }).map((_, bIdx) => (
+                    <div key={`blank-${bIdx}`} className="min-h-[110px] rounded-2xl border border-transparent" />
+                  ));
+                })()}
 
                 {/* Day Cards */}
                 {timesheetDays.map(item => {
@@ -930,7 +1056,9 @@ export const EmployeeTimesheetDetailModal: React.FC<EmployeeTimesheetDetailModal
                       {/* Middle Status & Clock */}
                       <div className="my-1">
                         {item.isWeekend ? (
-                          <span className="text-[10px] text-slate-400 font-mono-code">Libur</span>
+                          <span className="text-[10px] text-slate-400 font-mono-code">
+                            {item.isHoliday ? (item.holidayName || 'Libur Nasional') : 'Libur'}
+                          </span>
                         ) : (
                           <>
                             <div className="mb-1">

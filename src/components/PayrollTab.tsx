@@ -536,7 +536,7 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
   const [salaryFormEmpType, setSalaryFormEmpType] = useState<'TETAP' | 'KONTRAK' | 'PROJECT_HIRE'>('TETAP');
 
   // Form states for "Audit & Validasi HR Manager" Modal
-  const [auditFormPresentDays, setAuditFormPresentDays] = useState<number>(22);
+  const [auditFormPresentDays, setAuditFormPresentDays] = useState<number>(0);
   const [auditFormLeaveDays, setAuditFormLeaveDays] = useState<number>(0);
   const [auditFormUnpaidLeaveDays, setAuditFormUnpaidLeaveDays] = useState<number>(0);
   const [auditFormLateDays, setAuditFormLateDays] = useState<number>(0);
@@ -546,7 +546,7 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
   const [auditFormCustomLatePenalty, setAuditFormCustomLatePenalty] = useState<number>(0);
   const [auditFormCustomDailyRate, setAuditFormCustomDailyRate] = useState<number>(0);
   const [auditFormAlphaDays, setAuditFormAlphaDays] = useState<number>(0);
-  const [auditFormOvertimeHours, setAuditFormOvertimeHours] = useState<number>(16);
+  const [auditFormOvertimeHours, setAuditFormOvertimeHours] = useState<number>(0);
   const [auditFormNotes, setAuditFormNotes] = useState<string>('');
   const [activeActionMenu, setActiveActionMenu] = useState<string | null>(null);
 
@@ -907,7 +907,9 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
       endDate,
       customWorkingDays,
       auditOverrides[getAuditOverrideKey(selectedPeriod, emp.id)],
-      localKasbonRecords
+      localKasbonRecords,
+      approvals,
+      activeWorkCalendar?.weeklyOffDays
     )
   );
 
@@ -2861,7 +2863,7 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
               </div>
               <div>
                 <span className="text-[10px] text-slate-400 block font-mono-code">Hari Kerja Periode:</span>
-                <span className="font-bold text-slate-800 font-mono-code text-sm">{customWorkingDays} Hari</span>
+                <span className="font-bold text-slate-800 font-mono-code text-sm">{auditingEmployee.record.workingDays || customWorkingDays} Hari</span>
               </div>
             </div>
 
@@ -2875,7 +2877,7 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
                   <input
                     type="number"
                     min={0}
-                    max={customWorkingDays}
+                    max={auditingEmployee.record.workingDays || customWorkingDays}
                     value={auditFormPresentDays}
                     onChange={e => setAuditFormPresentDays(Number(e.target.value))}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 font-bold font-mono-code text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
@@ -2934,10 +2936,16 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
                 </div>
 
                 <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-center text-xs space-y-1">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Basis Hari / Divisor:</span>
-                    <span className="font-mono-code font-bold">
-                      {auditingEmployee.record.workingDays} Hari ({auditingEmployee.record.divisorExplanation || (auditingEmployee.record.isOfficeEmployee ? 'Office' : 'Proyek')})
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500 shrink-0">Basis Pembagi Gaji:</span>
+                    <span className="font-mono-code font-bold text-right">
+                      {auditingEmployee.record.dailyDivisor || auditingEmployee.record.workingDays} Hari ({auditingEmployee.record.divisorExplanation || (auditingEmployee.record.isOfficeEmployee ? 'Office' : 'Proyek')})
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500 shrink-0">Hari Kerja Periode:</span>
+                    <span className="font-mono-code font-bold text-slate-800">
+                      {auditingEmployee.record.workingDays} Hari
                     </span>
                   </div>
                   <div className="flex justify-between">
@@ -3745,8 +3753,10 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
           isOpen={!!viewingTimesheetEmp}
           onClose={() => setViewingTimesheetEmp(null)}
           employee={viewingTimesheetEmp}
-          project={projects.find(p => p.id === viewingTimesheetEmp.assignedProjectId)}
+          project={projects.find(p => p.id === viewingTimesheetEmp.assignedProjectId || p.code === viewingTimesheetEmp.assignedProjectId)}
           attendances={localAttendances}
+          approvals={approvals}
+          workCalendar={activeWorkCalendar}
           startDate={startDate}
           endDate={endDate}
           currentUser={currentUser || employees[0]}

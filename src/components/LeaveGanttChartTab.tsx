@@ -43,6 +43,7 @@ interface LeaveGanttChartTabProps {
   onUpdateEmployee?: (emp: Employee) => void;
   onSubmitNewLeaveRequest?: (item: ApprovalItem) => void;
   isEmbedded?: boolean;
+  weeklyOffDays?: number[];
 }
 
 export type ZoomMode = '1_MONTH' | '3_MONTHS' | '6_MONTHS' | '1_YEAR';
@@ -128,7 +129,8 @@ export const LeaveGanttChartTab: React.FC<LeaveGanttChartTabProps> = ({
   onNavigateToTab,
   onUpdateEmployee,
   onSubmitNewLeaveRequest,
-  isEmbedded = false
+  isEmbedded = false,
+  weeklyOffDays = [0, 6]
 }) => {
   // Today reference (Fixed or current system date)
   const todayStr = useMemo(() => {
@@ -193,7 +195,7 @@ export const LeaveGanttChartTab: React.FC<LeaveGanttChartTabProps> = ({
         dateStr: dStr,
         dayNum: cur.getDate(),
         dayName: DAY_NAMES_SHORT[dayOfWeek],
-        isWeekend: dayOfWeek === 0 || dayOfWeek === 6,
+        isWeekend: weeklyOffDays.includes(dayOfWeek),
         isToday: dStr === todayStr,
         monthIndex: cur.getMonth()
       });
@@ -221,7 +223,7 @@ export const LeaveGanttChartTab: React.FC<LeaveGanttChartTabProps> = ({
       daysList: days,
       monthsHeader: months
     };
-  }, [anchorMonthDate, zoomMode, todayStr]);
+  }, [anchorMonthDate, zoomMode, todayStr, weeklyOffDays]);
 
   // Aggregate All Leave Spans across employees
   const allLeaveSpans = useMemo(() => {

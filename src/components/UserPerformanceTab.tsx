@@ -36,9 +36,11 @@ import {
   AttendanceRecord,
   ApprovalItem,
   SalaryRuleConfig,
+  AnnualWorkCalendarConfig,
   getEffectiveSystemRole
 } from '../types';
 import { calculateEmployeePayroll, formatSalaryDisplay } from '../utils/payrollCalculator';
+import { formatLocalYMD } from '../utils/workDateHelper';
 import { AttendanceCalendarModal } from './AttendanceCalendarModal';
 
 interface UserPerformanceTabProps {
@@ -49,6 +51,7 @@ interface UserPerformanceTabProps {
   attendances: AttendanceRecord[];
   approvals: ApprovalItem[];
   salaryRules: SalaryRuleConfig;
+  workCalendar?: AnnualWorkCalendarConfig | null;
   onSubmitNewLeaveRequest: (item: ApprovalItem) => void;
   onNavigateToTab: (tabId: string, subView?: string) => void;
   selectedProjectId?: string;
@@ -62,6 +65,7 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
   attendances,
   approvals,
   salaryRules,
+  workCalendar,
   onSubmitNewLeaveRequest,
   onNavigateToTab,
   selectedProjectId
@@ -218,14 +222,29 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
     const now = new Date();
     const yr = now.getFullYear();
     const mIdx = now.getMonth();
+    const todayStr = formatLocalYMD(now);
     const monthNamesIndo = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
     const lastDay = new Date(yr, mIdx + 1, 0).getDate();
+
+    const matchedPeriod = workCalendar?.periods?.find(p => todayStr >= p.startDate && todayStr <= p.endDate)
+      || workCalendar?.periods?.find(p => p.monthIndex === mIdx);
+
+    if (matchedPeriod) {
+      return {
+        periodLabel: matchedPeriod.periodName,
+        startDate: matchedPeriod.startDate,
+        endDate: matchedPeriod.endDate,
+        customWorkingDays: matchedPeriod.effectiveWorkDays
+      };
+    }
+
     return {
       periodLabel: `Periode ${monthNamesIndo[mIdx]} ${yr}`,
       startDate: `${yr}-${String(mIdx + 1).padStart(2, '0')}-01`,
-      endDate: `${yr}-${String(mIdx + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+      endDate: `${yr}-${String(mIdx + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`,
+      customWorkingDays: undefined as number | undefined
     };
-  }, []);
+  }, [workCalendar]);
 
   const handleOpenSlipRequestModal = () => {
     setSlipRequestReason('Pengecekan rincian upah, tunjangan, dan potongan gaji bulanan');
@@ -361,9 +380,14 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
       salaryRules,
       currentMonthBounds.periodLabel,
       currentMonthBounds.startDate,
-      currentMonthBounds.endDate
+      currentMonthBounds.endDate,
+      currentMonthBounds.customWorkingDays,
+      undefined,
+      undefined,
+      approvals,
+      workCalendar?.weeklyOffDays
     );
-  }, [activeEmployee, attendances, projects, salaryRules, currentMonthBounds]);
+  }, [activeEmployee, attendances, projects, salaryRules, currentMonthBounds, approvals, workCalendar]);
 
   // Assigned Project
   const assignedProject = projects.find(p => p.id === activeEmployee.assignedProjectId || p.code === activeEmployee.assignedProjectId);
@@ -2054,6 +2078,7 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
           approvals={personalApprovals}
           projects={projects}
           salaryRules={salaryRules}
+          annualWorkCalendar={workCalendar}
           onNavigateToTab={onNavigateToTab}
         />,
         document.body

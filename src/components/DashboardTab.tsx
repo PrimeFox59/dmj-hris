@@ -25,7 +25,7 @@ import {
   Eye,
   EyeOff
 } from 'lucide-react';
-import { Employee, Project, AttendanceRecord, ApprovalItem, SalaryRuleConfig, getEffectiveSystemRole } from '../types';
+import { Employee, Project, AttendanceRecord, ApprovalItem, SalaryRuleConfig, AnnualWorkCalendarConfig, getEffectiveSystemRole } from '../types';
 import { formatSalaryDisplay } from '../utils/payrollCalculator';
 import { HrisTimelineChart } from './HrisTimelineChart';
 import { FinanceTimelineChart } from './FinanceTimelineChart';
@@ -38,6 +38,7 @@ interface DashboardTabProps {
   attendances: AttendanceRecord[];
   approvals: ApprovalItem[];
   salaryRules: SalaryRuleConfig;
+  workCalendar?: AnnualWorkCalendarConfig | null;
   onSubmitNewLeaveRequest: (item: ApprovalItem) => void;
   onNavigateToTab: (tabId: string, projectIdFilter?: string) => void;
   initialSubView?: 'hris' | 'finance' | 'performance';
@@ -52,6 +53,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   attendances,
   approvals,
   salaryRules,
+  workCalendar,
   onSubmitNewLeaveRequest,
   onNavigateToTab,
   initialSubView = 'hris',
@@ -859,6 +861,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           attendances={isStaff ? scopedAttendances.filter(a => a.employeeId === currentUser.id) : scopedAttendances}
           approvals={isStaff ? approvals.filter(a => a.employeeId === currentUser.id) : approvals}
           salaryRules={salaryRules}
+          workCalendar={workCalendar}
           onSubmitNewLeaveRequest={onSubmitNewLeaveRequest}
           onNavigateToTab={onNavigateToTab}
           selectedProjectId={selectedProjectId}
