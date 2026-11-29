@@ -186,7 +186,7 @@ export function calculateEmployeePayroll(
   activeKasbonRecords?: KasbonRecord[]
 ): PayrollRecord {
   // Filter attendance records by employee and optional date range [startDate, endDate]
-  const empAttendances = attendances.filter(a => {
+  const rawEmpAttendances = attendances.filter(a => {
     const idMatch = a.employeeId === employee.id;
     const nikMatch = Boolean(employee.nik && a.employeeNik === employee.nik);
     const nameMatch = Boolean(a.employeeName && employee.name && a.employeeName.trim().toLowerCase() === employee.name.trim().toLowerCase());
@@ -195,6 +195,19 @@ export function calculateEmployeePayroll(
     if (endDate && a.date > endDate) return false;
     return true;
   });
+
+  // Deduplicate multiple attendance logs on the same date to prevent double-counting presentDays & late fines
+  const uniqueAttendanceByDate = new Map<string, AttendanceRecord>();
+  rawEmpAttendances.forEach((a, idx) => {
+    const dateKey = a.date ? a.date.slice(0, 10) : `__nodate_${a.id || idx}`;
+    const existing = uniqueAttendanceByDate.get(dateKey);
+    if (!existing) {
+      uniqueAttendanceByDate.set(dateKey, a);
+    } else if ((existing.isLate && !a.isLate) || (existing.approvalStatus !== 'APPROVED' && a.approvalStatus === 'APPROVED')) {
+      uniqueAttendanceByDate.set(dateKey, a);
+    }
+  });
+  const empAttendances = Array.from(uniqueAttendanceByDate.values());
 
   const divisorInfo = resolveDailySalaryDivisor(employee, projects, rules, customWorkingDays);
   const workingDays = divisorInfo.workingDays;
@@ -368,10 +381,13 @@ export function calculateEmployeePayroll(
       k.remainingBalance > 0
     );
 
+    const normalizePeriod = (p?: string) => (p || '').toLowerCase().replace(/^periode\s+/i, '').trim();
+    const targetPeriodNorm = normalizePeriod(periodStr);
+
     empKasbons.forEach(k => {
       // Periksa apakah jadwal cicilan kasbon ini jatuh tempo pada periode ini
       const matchingSchedule = Array.isArray(k.installments)
-        ? k.installments.find(inst => inst.period.toLowerCase().trim() === periodStr.toLowerCase().trim())
+        ? k.installments.find(inst => normalizePeriod(inst.period) === targetPeriodNorm)
         : undefined;
 
       if (matchingSchedule && !matchingSchedule.isDeducted) {
@@ -386,7 +402,7 @@ export function calculateEmployeePayroll(
         } else {
           kasbonDeductionNote = `Cicilan Kasbon Ke-${matchingSchedule.installmentNumber} dari ${k.totalInstallments} Bulan (Sisa Pokok: Rp ${remainingAfter.toLocaleString('id-ID')})`;
         }
-      } else if (!matchingSchedule && k.startPeriod && k.startPeriod.toLowerCase().trim() === periodStr.toLowerCase().trim()) {
+      } else if (!matchingSchedule && k.startPeriod && normalizePeriod(k.startPeriod) === targetPeriodNorm) {
         const dueAmount = k.repaymentType === 'TOTAL_BULANAN'
           ? Math.min(k.remainingBalance, k.amount)
           : Math.min(k.remainingBalance, k.monthlyDeduction);

@@ -214,6 +214,19 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
   const [slipRequestSuccessMsg, setSlipRequestSuccessMsg] = useState<string | null>(null);
   const [isAttendanceCalendarOpen, setIsAttendanceCalendarOpen] = useState<boolean>(false);
 
+  const currentMonthBounds = useMemo(() => {
+    const now = new Date();
+    const yr = now.getFullYear();
+    const mIdx = now.getMonth();
+    const monthNamesIndo = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    const lastDay = new Date(yr, mIdx + 1, 0).getDate();
+    return {
+      periodLabel: `Periode ${monthNamesIndo[mIdx]} ${yr}`,
+      startDate: `${yr}-${String(mIdx + 1).padStart(2, '0')}-01`,
+      endDate: `${yr}-${String(mIdx + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+    };
+  }, []);
+
   const handleOpenSlipRequestModal = () => {
     setSlipRequestReason('Pengecekan rincian upah, tunjangan, dan potongan gaji bulanan');
     setIsRequestSlipModalOpen(true);
@@ -222,7 +235,7 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
   const handleSubmitSlipAccessRequest = (e: React.FormEvent) => {
     e.preventDefault();
     const nowIso = new Date().toISOString();
-    const period = 'September 2026';
+    const period = currentMonthBounds.periodLabel;
 
     const newApprovalItem: ApprovalItem = {
       id: `SLIP-${Date.now()}`,
@@ -341,8 +354,16 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
 
   // Calculate current official payroll for activeEmployee
   const personalPayroll = useMemo(() => {
-    return calculateEmployeePayroll(activeEmployee, attendances, projects, salaryRules, "September 2026");
-  }, [activeEmployee, attendances, projects, salaryRules]);
+    return calculateEmployeePayroll(
+      activeEmployee,
+      attendances,
+      projects,
+      salaryRules,
+      currentMonthBounds.periodLabel,
+      currentMonthBounds.startDate,
+      currentMonthBounds.endDate
+    );
+  }, [activeEmployee, attendances, projects, salaryRules, currentMonthBounds]);
 
   // Assigned Project
   const assignedProject = projects.find(p => p.id === activeEmployee.assignedProjectId || p.code === activeEmployee.assignedProjectId);
@@ -1682,7 +1703,7 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
                     {formatSalaryDisplay(projectedNetSalary, showSalaryNominal)}
                   </span>
                   <span className="text-[9px] text-emerald-400 font-semibold">
-                    Potensi kenaikan +{Math.round((simulatedAdditionalOtPay / personalPayroll.netSalary) * 100)}%
+                    Potensi kenaikan +{personalPayroll.netSalary > 0 ? Math.round((simulatedAdditionalOtPay / personalPayroll.netSalary) * 100) : 0}%
                   </span>
                 </div>
               </div>

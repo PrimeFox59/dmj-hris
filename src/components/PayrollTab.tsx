@@ -869,8 +869,10 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
     setEditingSalaryEmp(null);
   };
 
+  const getAuditOverrideKey = (period: string, empId: string) => `${period}::${empId}`;
+
   const handleOpenAuditModal = (emp: Employee, rec: PayrollRecord) => {
-    const existingOverride = auditOverrides[emp.id];
+    const existingOverride = auditOverrides[getAuditOverrideKey(selectedPeriod, emp.id)];
     setAuditingEmployee({ employee: emp, record: rec });
     setAuditFormPresentDays(existingOverride?.presentDays !== undefined ? existingOverride.presentDays : rec.presentDays);
     setAuditFormLeaveDays(existingOverride?.leaveDays !== undefined ? existingOverride.leaveDays : rec.leaveDays);
@@ -878,8 +880,16 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
     setAuditFormLateDays(existingOverride?.lateDays !== undefined ? existingOverride.lateDays : rec.lateDays);
     setAuditFormLateMinutes(existingOverride?.lateMinutes !== undefined ? existingOverride.lateMinutes : (rec.lateMinutes || 0));
     setAuditFormWaiveLate(existingOverride?.isLatePenaltyWaived || false);
+    setAuditFormLateMode(
+      existingOverride?.isLatePenaltyWaived
+        ? 'WAIVED'
+        : existingOverride?.customLatePenaltyAmount !== undefined
+        ? 'MANUAL_RP'
+        : 'AUTO'
+    );
     setAuditFormOvertimeHours(existingOverride?.overtimeHours !== undefined ? existingOverride.overtimeHours : rec.overtimeHours);
-    const defaultDaily = Math.round(emp.baseSalary / customWorkingDays);
+    const divisorInfo = resolveDailySalaryDivisor(emp, projects, salaryRules, customWorkingDays);
+    const defaultDaily = Math.round(emp.baseSalary / Math.max(1, divisorInfo.dailyDivisor));
     setAuditFormCustomDailyRate(existingOverride?.customDailyRate !== undefined ? existingOverride.customDailyRate : defaultDaily);
     setAuditFormAlphaDays(existingOverride?.alphaDays !== undefined ? existingOverride.alphaDays : (rec.alphaDays || 0));
     setAuditFormCustomLatePenalty(existingOverride?.customLatePenaltyAmount !== undefined ? existingOverride.customLatePenaltyAmount : (rec.unapprovedLateDeduction || 0));
@@ -888,14 +898,17 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
 
   const handleSaveAuditModal = (validated: boolean) => {
     if (!auditingEmployee) return;
-    const empId = auditingEmployee.employee.id;
+    const emp = auditingEmployee.employee;
+    const divisorInfo = resolveDailySalaryDivisor(emp, projects, salaryRules, customWorkingDays);
+    const defaultDaily = Math.round(emp.baseSalary / Math.max(1, divisorInfo.dailyDivisor));
+    const parsedDailyRate = Number(auditFormCustomDailyRate);
 
     const newOverride: EmployeeAuditOverride = {
       presentDays: Number(auditFormPresentDays),
       leaveDays: Number(auditFormLeaveDays),
       unpaidLeaveDays: Number(auditFormUnpaidLeaveDays),
       alphaDays: Number(auditFormAlphaDays),
-      customDailyRate: Number(auditFormCustomDailyRate) > 0 ? Number(auditFormCustomDailyRate) : undefined,
+      customDailyRate: parsedDailyRate > 0 && parsedDailyRate !== defaultDaily ? parsedDailyRate : undefined,
       customLatePenaltyAmount: auditFormWaiveLate ? 0 : (auditFormLateMode === 'MANUAL_RP' ? Number(auditFormCustomLatePenalty) : undefined),
       lateDays: Number(auditFormLateDays),
       lateMinutes: Number(auditFormLateMinutes),
@@ -907,7 +920,7 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
 
     const nextOverrides = {
       ...auditOverrides,
-      [empId]: newOverride
+      [getAuditOverrideKey(selectedPeriod, emp.id)]: newOverride
     };
 
     setAuditOverrides(nextOverrides);
@@ -928,7 +941,8 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
       startDate,
       endDate,
       customWorkingDays,
-      auditOverrides[emp.id]
+      auditOverrides[getAuditOverrideKey(selectedPeriod, emp.id)],
+      localKasbonRecords
     )
   );
 
