@@ -56,7 +56,40 @@ export const api = {
     if (typeof window !== 'undefined') {
       if (token) localStorage.setItem('prime_hris_token', token);
       else localStorage.removeItem('prime_hris_token');
+      window.dispatchEvent(new Event('prime_hris_auth_changed'));
     }
+  },
+
+  withAuthToken(url?: string | null): string | undefined {
+    if (!url || typeof url !== 'string') return url || undefined;
+    const token = api.getAuthToken();
+    if (!token) return url;
+    if (url.startsWith('/api/attendance/') || url.startsWith('/api/approval/')) {
+      const clean = url.split('?')[0];
+      return `${clean}?token=${encodeURIComponent(token)}`;
+    }
+    return url;
+  },
+
+  normalizeAttendanceUrls(att: AttendanceRecord): AttendanceRecord {
+    if (!att) return att;
+    return {
+      ...att,
+      photoUrl: api.withAuthToken(att.photoUrl),
+      photoOutUrl: api.withAuthToken(att.photoOutUrl),
+      checkInPhotoUrl: api.withAuthToken(att.checkInPhotoUrl),
+      checkOutPhotoUrl: api.withAuthToken(att.checkOutPhotoUrl)
+    };
+  },
+
+  normalizeApprovalUrls(item: ApprovalItem): ApprovalItem {
+    if (!item) return item;
+    return {
+      ...item,
+      proofAttachment: api.withAuthToken(item.proofAttachment),
+      attachmentUrl: api.withAuthToken((item as any).attachmentUrl),
+      attendancePhotoUrl: api.withAuthToken(item.attendancePhotoUrl)
+    } as ApprovalItem;
   },
 
   getAuthToken(): string | null {
@@ -231,7 +264,14 @@ export const api = {
     if (!res.ok) {
       throw new Error(`Gagal memuat data dari SQLite: ${res.statusText}`);
     }
-    return res.json();
+    const data: BootstrapResponse = await res.json();
+    if (Array.isArray(data.attendances)) {
+      data.attendances = data.attendances.map(a => api.normalizeAttendanceUrls(a));
+    }
+    if (Array.isArray(data.approvals)) {
+      data.approvals = data.approvals.map(a => api.normalizeApprovalUrls(a));
+    }
+    return data;
   },
 
   // 2. Health & DB Info
@@ -270,7 +310,14 @@ export const api = {
       const errData = await res.json().catch(() => null);
       throw new Error(errData?.error || `Gagal menyimpan presensi ke server: ${res.statusText}`);
     }
-    return res.json();
+    const data = await res.json();
+    if (data?.record) {
+      data.record = api.normalizeAttendanceUrls(data.record);
+    }
+    if (data?.approvalItem) {
+      data.approvalItem = api.normalizeApprovalUrls(data.approvalItem);
+    }
+    return data;
   },
 
   // 3b. Delete Attendance Record from SQLite (Superuser Testing / Trial)
@@ -319,7 +366,14 @@ export const api = {
       const errData = await res.json().catch(() => null);
       throw new Error(errData?.error || `Gagal memperbarui status approval di server: ${res.statusText}`);
     }
-    return res.json();
+    const data = await res.json();
+    if (data?.item) {
+      data.item = api.normalizeApprovalUrls(data.item);
+    }
+    if (data?.updatedAttendance) {
+      data.updatedAttendance = api.normalizeAttendanceUrls(data.updatedAttendance);
+    }
+    return data;
   },
 
   // 4b. Submit New Approval Request (Leave, Permit, etc.) to SQLite
@@ -333,7 +387,11 @@ export const api = {
       const errData = await res.json().catch(() => null);
       throw new Error(errData?.error || `Gagal mengirim pengajuan ke server: ${res.statusText}`);
     }
-    return res.json();
+    const data = await res.json();
+    if (data?.item) {
+      data.item = api.normalizeApprovalUrls(data.item);
+    }
+    return data;
   },
 
   // 5-profile. Update User Profile (Dedicated, Lightweight & Resilient for Profile Settings)

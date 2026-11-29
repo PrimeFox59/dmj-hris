@@ -137,8 +137,8 @@ export function App() {
   });
   const [impersonatorUser, setImpersonatorUser] = useState<Employee | null>(null);
   const [projects, setProjects] = useState<Project[]>(() => (bootCache?.projects && bootCache.projects.length > 0) ? bootCache.projects : INITIAL_PROJECTS);
-  const [attendances, setAttendances] = useState<AttendanceRecord[]>(() => (bootCache?.attendances && bootCache.attendances.length > 0) ? bootCache.attendances : INITIAL_ATTENDANCE);
-  const [approvals, setApprovals] = useState<ApprovalItem[]>(() => (bootCache?.approvals && bootCache.approvals.length > 0) ? bootCache.approvals : INITIAL_APPROVALS);
+  const [attendances, setAttendances] = useState<AttendanceRecord[]>(() => (bootCache?.attendances && bootCache.attendances.length > 0) ? bootCache.attendances.map((a: AttendanceRecord) => api.normalizeAttendanceUrls(a)) : INITIAL_ATTENDANCE);
+  const [approvals, setApprovals] = useState<ApprovalItem[]>(() => (bootCache?.approvals && bootCache.approvals.length > 0) ? bootCache.approvals.map((a: ApprovalItem) => api.normalizeApprovalUrls(a)) : INITIAL_APPROVALS);
   const [salaryRules, setSalaryRules] = useState<SalaryRuleConfig>(() => bootCache?.salaryRules || INITIAL_SALARY_RULES);
 
   // Notification & Approval Modal Popup State
@@ -634,7 +634,7 @@ export function App() {
     const unsub = rtcService.subscribe('*', (packet) => {
       console.log('[RTC Live Event Received]', packet);
       if (packet.type === 'ATTENDANCE_SAVED') {
-        const newAtt: AttendanceRecord = packet.payload;
+        const newAtt: AttendanceRecord = api.normalizeAttendanceUrls(packet.payload);
         if (!newAtt || !newAtt.id) return;
         setAttendances(prev => {
           const existing = prev.find(a => a.id === newAtt.id || (a.employeeId === newAtt.employeeId && a.date === newAtt.date));
@@ -670,7 +670,8 @@ export function App() {
         }
       } else if (packet.type === 'APPROVAL_UPDATED') {
         const { id, status, reviewNote, reviewedBy, item } = packet.payload;
-        setApprovals(prev => prev.map(a => a.id === id ? { ...a, status, reviewNote, reviewedBy, ...(item || {}) } : a));
+        const normItem = item ? api.normalizeApprovalUrls(item) : item;
+        setApprovals(prev => prev.map(a => a.id === id ? { ...a, status, reviewNote, reviewedBy, ...(normItem || {}) } : a));
         showLiveToast(`Status Pengajuan Diperbarui: ${status} oleh ${reviewedBy || 'Atasan'}`, 'info');
 
         // PWA System Notification Bar (Alert on mobile phone status bar / lockscreen)
@@ -696,7 +697,7 @@ export function App() {
           }
         }
       } else if (packet.type === 'APPROVAL_SUBMITTED') {
-        const newItem: ApprovalItem = packet.payload;
+        const newItem: ApprovalItem = api.normalizeApprovalUrls(packet.payload);
         if (newItem && newItem.id) {
           setApprovals(prev => {
             const idx = prev.findIndex(a => a.id === newItem.id);

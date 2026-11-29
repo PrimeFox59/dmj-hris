@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X, ExternalLink, Download, FileText, Image as ImageIcon, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
+import { api } from '../services/api';
 
 export interface DocumentViewerModalProps {
   isOpen: boolean;
@@ -45,23 +46,25 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
 
   if (!isOpen || !documentUrl || typeof document === 'undefined') return null;
 
+  const resolvedUrl = api.withAuthToken(documentUrl) || documentUrl;
+
   const isPdf = Boolean(
     documentType?.includes('pdf') || 
     documentName?.toLowerCase().endsWith('.pdf') || 
-    documentUrl.startsWith('data:application/pdf') ||
-    documentUrl.toLowerCase().includes('.pdf')
+    resolvedUrl.startsWith('data:application/pdf') ||
+    resolvedUrl.toLowerCase().includes('.pdf')
   );
 
   const isImage = Boolean(
     documentType?.startsWith('image/') ||
     /\.(png|jpe?g|webp|gif|bmp)$/i.test(documentName) ||
-    documentUrl.startsWith('data:image/') ||
-    /\.(png|jpe?g|webp|gif|bmp)(\?|$)/i.test(documentUrl)
+    resolvedUrl.startsWith('data:image/') ||
+    /\.(png|jpe?g|webp|gif|bmp)(\?|$)/i.test(resolvedUrl)
   );
 
   const handleDownload = () => {
     const a = document.createElement('a');
-    a.href = documentUrl;
+    a.href = resolvedUrl;
     a.download = documentName || 'dokumen_lampiran';
     document.body.appendChild(a);
     a.click();
@@ -69,7 +72,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
   };
 
   const handleOpenNewTab = () => {
-    window.open(documentUrl, '_blank', 'noopener,noreferrer');
+    window.open(resolvedUrl, '_blank', 'noopener,noreferrer');
   };
 
   return createPortal(
@@ -174,7 +177,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
           {isPdf ? (
             <div className="w-full h-[70vh] rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-xs">
               <iframe
-                src={documentUrl}
+                src={resolvedUrl}
                 title={documentName}
                 className="w-full h-full border-0"
               />
@@ -182,7 +185,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
           ) : isImage ? (
             <div className="w-full h-full flex items-center justify-center overflow-auto">
               <img
-                src={documentUrl}
+                src={resolvedUrl}
                 alt={documentName}
                 style={{ transform: `scale(${zoom})`, transformOrigin: 'center center', transition: 'transform 0.15s ease' }}
                 className="max-h-[70vh] max-w-full object-contain rounded-2xl shadow-lg border border-slate-200/60"

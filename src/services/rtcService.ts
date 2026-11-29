@@ -56,7 +56,7 @@ class RtcManager {
     if (typeof window !== 'undefined') {
       window.addEventListener('online', () => {
         this.syncServerTime();
-        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+        if (this.getAuthToken() && (!this.ws || this.ws.readyState !== WebSocket.OPEN)) {
           this.initRealtimeStream();
         }
       });
@@ -64,12 +64,46 @@ class RtcManager {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
           this.syncServerTime();
-          if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+          if (this.getAuthToken() && (!this.ws || this.ws.readyState !== WebSocket.OPEN)) {
             this.initRealtimeStream();
           }
         }
       });
+
+      window.addEventListener('prime_hris_auth_changed', () => {
+        if (this.getAuthToken()) {
+          this.initRealtimeStream();
+        } else {
+          this.disconnectRealtimeStream();
+        }
+      });
     }
+  }
+
+  private getAuthToken(): string | null {
+    if (typeof window === 'undefined') return null;
+    try {
+      return localStorage.getItem('prime_hris_token');
+    } catch (e) {
+      return null;
+    }
+  }
+
+  private disconnectRealtimeStream() {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws) {
+      try { this.ws.close(); } catch (e) {}
+      this.ws = null;
+    }
+    if (this.eventSource) {
+      try { this.eventSource.close(); } catch (e) {}
+      this.eventSource = null;
+    }
+    this.isLiveConnected = false;
+    this.notifyStatus(false);
   }
 
   // ========================================================
@@ -130,6 +164,10 @@ class RtcManager {
   // ========================================================
   public initRealtimeStream() {
     if (typeof window === 'undefined') return;
+    if (!this.getAuthToken()) {
+      this.disconnectRealtimeStream();
+      return;
+    }
 
     // Use native WebSocket if available
     if (typeof window.WebSocket !== 'undefined') {
@@ -151,9 +189,12 @@ class RtcManager {
       this.ws = null;
     }
 
+    const token = this.getAuthToken();
+    if (!token) return;
+
     try {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/ws`;
+      const wsUrl = `${protocol}//${window.location.host}/ws?token=${encodeURIComponent(token)}`;
       this.ws = new WebSocket(wsUrl);
 
       this.ws.onopen = () => {
@@ -218,8 +259,11 @@ class RtcManager {
       this.eventSource = null;
     }
 
+    const token = this.getAuthToken();
+    if (!token) return;
+
     try {
-      this.eventSource = new EventSource('/api/realtime/stream');
+      this.eventSource = new EventSource(`/api/realtime/stream?token=${encodeURIComponent(token)}`);
       this.protocol = 'sse';
 
       this.eventSource.addEventListener('connected', () => {

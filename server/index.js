@@ -1,5 +1,6 @@
 // Production Standalone Server for DMJ HRIS SQLite API with RTC & Real-Time Sync
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -58,7 +59,9 @@ import {
   getApprovalAttachment,
   getEmployeeByIdentifier,
   getEmployeeProjectSchedule,
-  updateUserProfile
+  updateUserProfile,
+  generateBiometricProof,
+  closeDatabase
 } from './db.js';
 import {
   getGatewayStatus,
@@ -72,6 +75,7 @@ import {
   notifyOverdueCheckIn,
   notifyCheckOutReminder,
   startWaBackgroundScheduler,
+  stopWaBackgroundScheduler,
   restartGatewayClient,
   logoutGatewayClient
 } from './whatsappService.js';
@@ -127,6 +131,120 @@ export function getClientIp(req) {
   return req.socket?.remoteAddress || '127.0.0.1';
 }
 
+function safeDecodeURIComponent(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch (e) {
+    return null;
+  }
+}
+
+function isPrivilegedRole(user, allowedRoles = ['admin', 'superuser', 'hr', 'finance']) {
+  if (!user) return false;
+  const sysRole = String(user.systemRole || '').toLowerCase().trim();
+  const uRole = String(user.role || '').toLowerCase().trim();
+  if (allowedRoles.includes(sysRole)) return true;
+  if (allowedRoles.includes('superuser') && uRole.includes('director')) return true;
+  if ((allowedRoles.includes('hr') || allowedRoles.includes('admin')) && uRole.includes('hr')) return true;
+  if (allowedRoles.includes('finance') && uRole.includes('finance')) return true;
+  return false;
+}
+
+function isSelfIdentity(user, payload) {
+  if (!user || !payload) return false;
+  const hasEmpId = Boolean(payload.employeeId);
+  const hasEmpNik = Boolean(payload.employeeNik);
+  if (!hasEmpId && !hasEmpNik) return false;
+
+  const userEmpId = user.employeeId || user.id;
+  const userNik = user.employee?.nik;
+  const empIdOk = !hasEmpId || payload.employeeId === userEmpId || payload.employeeId === user.id || (userNik && payload.employeeId === userNik);
+  const empNikOk = !hasEmpNik || (userNik && payload.employeeNik === userNik) || payload.employeeNik === userEmpId;
+  return Boolean(empIdOk && empNikOk);
+}
+
+function isProjectManagerForEmployee(user, targetEmployeeId) {
+  if (!user || !targetEmployeeId) return false;
+  const userEmpId = user.employeeId || user.id;
+  const userName = (user.employee?.name || user.name || user.username || '').toLowerCase().trim();
+  const userPos = (user.employee?.position || user.position || '').toLowerCase();
+  const userRole = (user.role || '').toLowerCase();
+  const hasPmTitle = userPos.includes('project manager') || userPos.includes('site manager') || userRole.includes('pm') || userRole.includes('project_manager');
+
+  try {
+    const db = getDatabase();
+    const rows = db.prepare('SELECT data_json FROM projects;').all();
+    for (const r of rows) {
+      let p = null;
+      try { p = JSON.parse(r.data_json); } catch (e) {}
+      if (!p) continue;
+      const assigned = Array.isArray(p.assignedEmployeeIds) ? p.assignedEmployeeIds : [];
+      if (!assigned.includes(targetEmployeeId)) continue;
+      const isPm = (p.projectManagerId && p.projectManagerId === userEmpId) ||
+        (p.projectManagerName && userName && p.projectManagerName.toLowerCase().trim() === userName);
+      const isPAdmin = (Array.isArray(p.projectAdminIds) && p.projectAdminIds.includes(userEmpId)) ||
+        (Array.isArray(p.projectAdminNames) && userName && p.projectAdminNames.some(n => n.toLowerCase().trim() === userName));
+      if (isPm || isPAdmin || hasPmTitle) return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
+function canAccessRecordMedia(user, table, id) {
+  if (!user || !id) return { allowed: false, status: 403 };
+  if (isPrivilegedRole(user, ['admin', 'superuser', 'hr', 'finance'])) {
+    return { allowed: true };
+  }
+  const safeTable = table === 'approvals' ? 'approvals' : 'attendances';
+  try {
+    const db = getDatabase();
+    const row = db.prepare(`SELECT employeeId, data_json FROM ${safeTable} WHERE id = ? LIMIT 1;`).get(id);
+    if (!row) return { allowed: false, status: 404 };
+    let record = {};
+    try { record = JSON.parse(row.data_json); } catch (e) {}
+    const recordEmpId = row.employeeId || record.employeeId;
+    const userEmpId = user.employeeId || user.id;
+    const userNik = user.employee?.nik;
+    const isOwner = Boolean(
+      recordEmpId && (
+        recordEmpId === userEmpId ||
+        recordEmpId === user.id ||
+        (userNik && recordEmpId === userNik)
+      )
+    );
+    if (isOwner) return { allowed: true };
+
+    const userName = (user.employee?.name || user.name || user.username || '').toLowerCase().trim();
+    if (
+      (record.projectManagerId && record.projectManagerId === userEmpId) ||
+      (record.projectManagerName && userName && record.projectManagerName.toLowerCase().trim() === userName) ||
+      (Array.isArray(record.projectAdminIds) && record.projectAdminIds.includes(userEmpId)) ||
+      (Array.isArray(record.projectAdminNames) && userName && record.projectAdminNames.some(n => n.toLowerCase().trim() === userName))
+    ) {
+      return { allowed: true };
+    }
+
+    if (record.projectId) {
+      const projRow = db.prepare('SELECT data_json FROM projects WHERE id = ? LIMIT 1;').get(record.projectId);
+      if (projRow) {
+        let p = {};
+        try { p = JSON.parse(projRow.data_json); } catch (e) {}
+        const isPm = (p.projectManagerId && p.projectManagerId === userEmpId) ||
+          (p.projectManagerName && userName && p.projectManagerName.toLowerCase().trim() === userName);
+        const isPAdmin = (Array.isArray(p.projectAdminIds) && p.projectAdminIds.includes(userEmpId)) ||
+          (Array.isArray(p.projectAdminNames) && userName && p.projectAdminNames.some(n => n.toLowerCase().trim() === userName));
+        if (isPm || isPAdmin) return { allowed: true };
+      }
+    } else if (isProjectManagerForEmployee(user, recordEmpId)) {
+      return { allowed: true };
+    }
+
+    return { allowed: false, status: 403 };
+  } catch (e) {
+    return { allowed: false, status: 403 };
+  }
+}
+
 // ==========================================
 // REAL-TIME COMMUNICATION (WEBSOCKET & SSE ENGINE)
 // ==========================================
@@ -165,7 +283,7 @@ function broadcastRealtimeEvent(type, payload) {
 }
 
 // Keep-alive heartbeat ping every 25 seconds for Cloudflare Tunnel / proxies / WS
-setInterval(() => {
+const heartbeatInterval = setInterval(() => {
   // SSE Ping
   for (const client of sseClients) {
     try {
@@ -542,7 +660,7 @@ export function checkRateLimit(ip, endpoint, limit = 20, windowMs = 60000) {
 }
 
 // Clean up stale rate limits every 5 minutes
-setInterval(() => {
+const rateLimitCleanupInterval = setInterval(() => {
   const now = Date.now();
   for (const [key, record] of rateLimitStore.entries()) {
     if (now - record.startTime > 300000) {
@@ -630,13 +748,40 @@ const server = http.createServer(async (req, res) => {
     return res.end();
   }
 
-  // Parse JSON Body
+  // Parse JSON Body with max size guard (25 MB)
+  const MAX_BODY_BYTES = 25 * 1024 * 1024;
   const readBody = () => {
     return new Promise((resolve, reject) => {
-      let body = '';
-      req.on('data', chunk => { body += chunk; });
+      const contentLength = Number(req.headers['content-length'] || 0);
+      if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+        const err = new Error('Payload Too Large: Maksimal ukuran request body adalah 25 MB');
+        err.statusCode = 413;
+        return reject(err);
+      }
+      const chunks = [];
+      let totalBytes = 0;
+      let tooLarge = false;
+      req.on('data', chunk => {
+        if (tooLarge) return;
+        totalBytes += chunk.length;
+        if (totalBytes > MAX_BODY_BYTES) {
+          tooLarge = true;
+          const err = new Error('Payload Too Large: Maksimal ukuran request body adalah 25 MB');
+          err.statusCode = 413;
+          reject(err);
+          return;
+        }
+        chunks.push(chunk);
+      });
       req.on('end', () => {
-        try { resolve(body ? JSON.parse(body) : {}); } catch (e) { reject(e); }
+        if (tooLarge) return;
+        try {
+          const bodyStr = Buffer.concat(chunks).toString('utf-8');
+          resolve(bodyStr ? JSON.parse(bodyStr) : {});
+        } catch (e) {
+          e.statusCode = 400;
+          reject(e);
+        }
       });
       req.on('error', reject);
     });
@@ -786,6 +931,13 @@ const server = http.createServer(async (req, res) => {
           }
         }
 
+        if (!waSent && !emailSent) {
+          return sendJson(503, {
+            success: false,
+            error: 'Gagal mengirim password sementara via WhatsApp maupun Email. Silakan hubungi HR/Admin.'
+          });
+        }
+
         return sendJson(200, {
           success: true,
           message: 'Kata sandi sementara telah berhasil dikirimkan.',
@@ -796,8 +948,7 @@ const server = http.createServer(async (req, res) => {
           channels: {
             whatsapp: waSent,
             email: emailSent
-          },
-          tempPassword: (!waSent && !emailSent) ? tempPassword : undefined
+          }
         });
       }
 
@@ -833,10 +984,12 @@ const server = http.createServer(async (req, res) => {
               }
             } catch (e) {}
 
+            const proofToken = generateBiometricProof(data.employeeId, data.score);
             const authResult = authenticateByBiometric(data.employeeId, {
               matchScore: data.score,
               matchedPose: 'front',
-              cosineSimilarity: data.cosine_similarity
+              cosineSimilarity: data.cosine_similarity,
+              proofToken
             });
 
             if (!authResult.success || !authResult.token || !authResult.user) {
@@ -862,7 +1015,8 @@ const server = http.createServer(async (req, res) => {
               message: data.message,
               employee: finalEmployee,
               user: authResult.user,
-              token: authResult.token
+              token: authResult.token,
+              proofToken
             });
           } else {
             return sendJson(200, {
@@ -882,14 +1036,23 @@ const server = http.createServer(async (req, res) => {
         }
       }
 
-      // 0b. Biometric 1:N Facial Recognition Login
+      // 0b. Biometric 1:N Facial Recognition Login (Requires short-lived HMAC proof from /api/auth/biometric-verify)
       if (cleanUrl === '/api/auth/biometric-login' && method === 'POST') {
+        const clientIp = getClientIp(req);
+        const rateCheck = checkRateLimit(clientIp, 'auth_biometric_login', 12, 60000);
+        if (!rateCheck.allowed) {
+          return sendJson(429, { success: false, error: `Terlalu banyak percobaan login biometrik. Mohon tunggu ${rateCheck.retryAfter} detik.` });
+        }
         const body = await readBody();
         const { employeeId, biometricVerification } = body || {};
         if (!employeeId) {
           return sendJson(400, { success: false, error: 'employeeId diperlukan' });
         }
-        const result = authenticateByBiometric(employeeId, biometricVerification);
+        const proofToken = biometricVerification?.proofToken || body?.proofToken;
+        if (!proofToken) {
+          return sendJson(401, { success: false, error: 'Verifikasi biometrik server-side diperlukan sebelum login' });
+        }
+        const result = authenticateByBiometric(employeeId, { ...(biometricVerification || {}), proofToken });
         if (!result.success) {
           return sendJson(401, result);
         }
@@ -972,7 +1135,10 @@ const server = http.createServer(async (req, res) => {
         }
         const body = await readBody();
         const match = cleanUrl.match(/^\/api\/employees\/([^\/]+)\/reset-password$/);
-        const employeeId = match ? decodeURIComponent(match[1]) : body.employeeId;
+        const employeeId = match ? safeDecodeURIComponent(match[1]) : body.employeeId;
+        if (!employeeId) {
+          return sendJson(400, { success: false, error: 'Bad Request: ID karyawan tidak valid' });
+        }
         const newPassword = body.newPassword || 'zzz';
         const clientIp = getClientIp(req);
         const result = resetEmployeePassword(employeeId, newPassword, { ...user, clientIp }, clientIp);
@@ -983,7 +1149,10 @@ const server = http.createServer(async (req, res) => {
         const token = getAuthToken();
         const user = getCurrentUserFromToken(token);
         const match = cleanUrl.match(/^\/api\/employees\/([^\/]+)\/biometric$/);
-        const employeeId = match ? decodeURIComponent(match[1]) : null;
+        const employeeId = match ? safeDecodeURIComponent(match[1]) : null;
+        if (!employeeId) {
+          return sendJson(400, { success: false, error: 'Bad Request: ID karyawan tidak valid' });
+        }
 
         const isSelf = user && (user.employeeId === employeeId || user.id === employeeId);
         const isPrivileged = user && (user.systemRole === 'admin' || user.systemRole === 'superuser');
@@ -1019,7 +1188,10 @@ const server = http.createServer(async (req, res) => {
         const token = getAuthToken();
         const user = getCurrentUserFromToken(token);
         const match = cleanUrl.match(/^\/api\/employees\/([^\/]+)\/biometric$/);
-        const employeeId = match ? decodeURIComponent(match[1]) : null;
+        const employeeId = match ? safeDecodeURIComponent(match[1]) : null;
+        if (!employeeId) {
+          return sendJson(400, { success: false, error: 'Bad Request: ID karyawan tidak valid' });
+        }
 
         const isSelf = user && (user.employeeId === employeeId || user.id === employeeId);
         const isPrivileged = user && (user.systemRole === 'admin' || user.systemRole === 'superuser');
@@ -1049,11 +1221,14 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
-      // 2. Real-Time Communication (SSE Live Stream)
+      // 2. Real-Time Communication (SSE Live Stream - Authenticated)
       if (cleanUrl === '/api/realtime/stream' && method === 'GET') {
         const token = getAuthToken();
         const user = token ? getCurrentUserFromToken(token) : null;
-        if (!user && reqOrigin && corsOrigin === 'null') {
+        if (!user) {
+          return sendJson(401, { success: false, error: 'Unauthorized: Sesi masuk diperlukan untuk stream realtime' });
+        }
+        if (reqOrigin && corsOrigin === 'null') {
           return sendJson(403, { success: false, error: 'Forbidden: Akses stream realtime tidak diizinkan' });
         }
         res.writeHead(200, {
@@ -1177,15 +1352,24 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
-      // 6. Save Attendance with Server RTC Time Lock & Instant Broadcast (Auth / Normal)
+      // 6. Save Attendance with Server RTC Time Lock & Instant Broadcast (Authenticated)
       if (cleanUrl === '/api/attendance' && method === 'POST') {
         const clientIp = getClientIp(req);
         const rateCheck = checkRateLimit(clientIp, 'attendance_submit', 30, 60000);
         if (!rateCheck.allowed) {
           return sendJson(429, { success: false, error: `Batas pengiriman presensi tercapai. Mohon tunggu ${rateCheck.retryAfter} detik.` });
         }
+        const token = getAuthToken();
+        const user = token ? getCurrentUserFromToken(token) : null;
+        if (!user) {
+          return sendJson(401, { success: false, error: 'Unauthorized: Sesi tidak valid atau telah berakhir. Silakan login kembali.' });
+        }
         try {
           const body = await readBody();
+          const isPrivileged = isPrivilegedRole(user, ['admin', 'superuser', 'hr', 'finance']);
+          if (!isPrivileged && !isSelfIdentity(user, body)) {
+            return sendJson(403, { success: false, error: 'Forbidden: Anda hanya berwenang mengirim presensi untuk akun Anda sendiri' });
+          }
           const serverNow = new Date();
           const serverWibTime = serverNow.toLocaleTimeString('id-ID', {
             timeZone: 'Asia/Jakarta',
@@ -1203,7 +1387,6 @@ const server = http.createServer(async (req, res) => {
           if (body.checkInTime) body.checkInTime = body.checkInTime.replace(/\./g, ':');
           if (body.checkOutTime) body.checkOutTime = body.checkOutTime.replace(/\./g, ':');
 
-          const clientIp = req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '103.31.205.218';
           body.ipAddress = clientIp;
 
           const result = saveAttendance(body);
@@ -1247,7 +1430,8 @@ const server = http.createServer(async (req, res) => {
           return sendJson(200, result);
         } catch (err) {
           console.error('[SERVER ERROR /api/attendance]', err);
-          return sendJson(500, { success: false, error: err.message || 'Internal Server Error' });
+          const status = err?.statusCode === 413 || err?.statusCode === 400 ? err.statusCode : 500;
+          return sendJson(status, { success: false, error: err.message || 'Internal Server Error' });
         }
       }
 
@@ -1260,6 +1444,14 @@ const server = http.createServer(async (req, res) => {
         }
         try {
           const body = await readBody();
+          const empIdentifier = body?.employeeId || body?.employeeNik;
+          if (!empIdentifier || (!body?.checkInTime && !body?.checkOutTime && !body?.attendanceType)) {
+            return sendJson(400, { success: false, error: 'Bad Request: Identitas karyawan dan waktu presensi wajib disertakan' });
+          }
+          const targetEmp = getEmployeeByIdentifier(empIdentifier);
+          if (!targetEmp || targetEmp.status === 'INACTIVE') {
+            return sendJson(404, { success: false, error: 'Karyawan tidak ditemukan atau status sudah tidak aktif' });
+          }
           const serverNow = new Date();
           const serverWibTime = serverNow.toLocaleTimeString('id-ID', {
             timeZone: 'Asia/Jakarta',
@@ -1277,67 +1469,67 @@ const server = http.createServer(async (req, res) => {
           if (body.checkInTime) body.checkInTime = body.checkInTime.replace(/\./g, ':');
           if (body.checkOutTime) body.checkOutTime = body.checkOutTime.replace(/\./g, ':');
 
-        const clientIp = req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
-        body.ipAddress = clientIp;
+          body.ipAddress = clientIp;
 
-        const result = saveAttendance(body);
-        if (result.deduplicated) {
+          const result = saveAttendance(body);
+          if (result.deduplicated) {
+            return sendJson(200, result);
+          }
+          const savedRecord = result.record || body;
+
+          // Audit Trail khusus presensi cepat Kiosk
+          addAuditLog({
+            action: 'PUBLIC_KIOSK_ATTENDANCE',
+            entity: 'attendances',
+            entityId: body.id,
+            userName: targetEmp.name || body.employeeName,
+            userNik: targetEmp.nik || body.employeeNik,
+            userRole: 'staff',
+            module: 'ATTENDANCE_KIOSK',
+            ipAddress: clientIp,
+            status: 'SUCCESS',
+            details: `Presensi Kiosk Publik (Zero-Login) untuk ${targetEmp.name || body.employeeName} (${targetEmp.nik || body.employeeNik}) berhasil dicatat. Biometrik: ${body.biometricVerification?.matchScore ? body.biometricVerification.matchScore + '%' : 'Manual'}.`
+          });
+
+          // Broadcast approval cleanup & replacement for kiosk
+          if (result.removedApprovalIds && result.removedApprovalIds.length > 0) {
+            broadcastRealtimeEvent('APPROVAL_DELETED_BATCH', {
+              ids: result.removedApprovalIds,
+              employeeId: savedRecord.employeeId,
+              date: savedRecord.date
+            });
+          }
+          if (result.approvalItem) {
+            broadcastRealtimeEvent('APPROVAL_SUBMITTED', result.approvalItem);
+            triggerApprovalSubmitWaNotification(result.approvalItem).catch(err => console.error('[WA Trigger Approval Submit Error]', err));
+            triggerApprovalSubmitEmailNotification(result.approvalItem).catch(err => console.error('[Email Trigger Approval Submit Error]', err));
+          }
+
+          // Broadcast Early Return & Forfeited Leave updates if employee attended during leave (Kiosk)
+          if (result.updatedLeaveApproval) {
+            broadcastRealtimeEvent('APPROVAL_UPDATED', {
+              id: result.updatedLeaveApproval.id,
+              status: result.updatedLeaveApproval.status,
+              reviewNote: result.updatedLeaveApproval.reviewNote,
+              reviewedBy: 'Sistem Otomatis (Early Return Kiosk)',
+              item: result.updatedLeaveApproval
+            });
+          }
+          if (result.updatedEmployee) {
+            broadcastRealtimeEvent('EMPLOYEE_UPDATED', result.updatedEmployee);
+          }
+
+          broadcastRealtimeEvent('ATTENDANCE_SAVED', savedRecord);
+          triggerAttendanceWaNotification(savedRecord).catch(err => console.error('[WA Trigger Attendance Error]', err));
+          triggerAttendanceEmailNotification(savedRecord).catch(err => console.error('[Email Trigger Attendance Error]', err));
+          setImmediate(() => triggerBiometricBackgroundScan(savedRecord));
           return sendJson(200, result);
+        } catch (err) {
+          console.error('[SERVER ERROR /api/public-attendance]', err);
+          const status = err?.statusCode === 413 || err?.statusCode === 400 ? err.statusCode : 500;
+          return sendJson(status, { success: false, error: err.message || 'Internal Server Error' });
         }
-        const savedRecord = result.record || body;
-
-        // Audit Trail khusus presensi cepat Kiosk
-        addAuditLog({
-          action: 'PUBLIC_KIOSK_ATTENDANCE',
-          entity: 'attendances',
-          entityId: body.id,
-          userName: body.employeeName,
-          userNik: body.employeeNik,
-          userRole: 'staff',
-          module: 'ATTENDANCE_KIOSK',
-          ipAddress: clientIp,
-          status: 'SUCCESS',
-          details: `Presensi Kiosk Publik (Zero-Login) untuk ${body.employeeName} (${body.employeeNik}) berhasil dicatat. Biometrik: ${body.biometricVerification?.matchScore ? body.biometricVerification.matchScore + '%' : 'Manual'}.`
-        });
-
-        // Broadcast approval cleanup & replacement for kiosk
-        if (result.removedApprovalIds && result.removedApprovalIds.length > 0) {
-          broadcastRealtimeEvent('APPROVAL_DELETED_BATCH', {
-            ids: result.removedApprovalIds,
-            employeeId: savedRecord.employeeId,
-            date: savedRecord.date
-          });
-        }
-        if (result.approvalItem) {
-          broadcastRealtimeEvent('APPROVAL_SUBMITTED', result.approvalItem);
-          triggerApprovalSubmitWaNotification(result.approvalItem).catch(err => console.error('[WA Trigger Approval Submit Error]', err));
-          triggerApprovalSubmitEmailNotification(result.approvalItem).catch(err => console.error('[Email Trigger Approval Submit Error]', err));
-        }
-
-        // Broadcast Early Return & Forfeited Leave updates if employee attended during leave (Kiosk)
-        if (result.updatedLeaveApproval) {
-          broadcastRealtimeEvent('APPROVAL_UPDATED', {
-            id: result.updatedLeaveApproval.id,
-            status: result.updatedLeaveApproval.status,
-            reviewNote: result.updatedLeaveApproval.reviewNote,
-            reviewedBy: 'Sistem Otomatis (Early Return Kiosk)',
-            item: result.updatedLeaveApproval
-          });
-        }
-        if (result.updatedEmployee) {
-          broadcastRealtimeEvent('EMPLOYEE_UPDATED', result.updatedEmployee);
-        }
-
-        broadcastRealtimeEvent('ATTENDANCE_SAVED', savedRecord);
-        triggerAttendanceWaNotification(savedRecord).catch(err => console.error('[WA Trigger Attendance Error]', err));
-        triggerAttendanceEmailNotification(savedRecord).catch(err => console.error('[Email Trigger Attendance Error]', err));
-        setImmediate(() => triggerBiometricBackgroundScan(savedRecord));
-        return sendJson(200, result);
-      } catch (err) {
-        console.error('[SERVER ERROR /api/public-attendance]', err);
-        return sendJson(500, { success: false, error: err.message || 'Internal Server Error' });
       }
-    }
 
       // 6c. Delete Attendance Record (Superuser Direct Deletion for Testing / Trial)
       if ((cleanUrl.match(/^\/api\/attendance\/([^\/]+)$/) && method === 'DELETE') || (cleanUrl === '/api/attendance/delete' && method === 'POST')) {
@@ -1352,7 +1544,7 @@ const server = http.createServer(async (req, res) => {
           id = body?.id;
         } else {
           const match = cleanUrl.match(/^\/api\/attendance\/([^\/]+)$/);
-          id = match ? decodeURIComponent(match[1]) : null;
+          id = match ? safeDecodeURIComponent(match[1]) : null;
         }
         if (!id) return sendJson(400, { success: false, error: 'ID presensi tidak valid' });
 
@@ -1369,10 +1561,20 @@ const server = http.createServer(async (req, res) => {
         }
       }
 
-      // 6d. Stream Attendance Photo Binary with Instant Cache (Zero-lag Hydration)
+      // 6d. Stream Attendance Photo Binary with Instant Cache (Authenticated)
       const photoMatch = cleanUrl.match(/^\/api\/attendance\/([^\/]+)\/photo$/);
       if (photoMatch && method === 'GET') {
-        const id = decodeURIComponent(photoMatch[1]);
+        const token = getAuthToken();
+        const user = token ? getCurrentUserFromToken(token) : null;
+        if (!user) {
+          return sendJson(401, { success: false, error: 'Unauthorized: Sesi masuk diperlukan untuk melihat foto presensi' });
+        }
+        const id = safeDecodeURIComponent(photoMatch[1]);
+        if (!id) return sendJson(400, { success: false, error: 'Bad Request: ID presensi tidak valid' });
+        const access = canAccessRecordMedia(user, 'attendances', id);
+        if (!access.allowed) {
+          return sendJson(access.status, { success: false, error: access.status === 404 ? 'Photo not found' : 'Forbidden: Anda tidak memiliki akses ke foto presensi ini' });
+        }
         const photoUrl = getAttendancePhoto(id);
         if (photoUrl) {
           if (photoUrl.startsWith('data:image/')) {
@@ -1383,7 +1585,7 @@ const server = http.createServer(async (req, res) => {
               res.writeHead(200, {
                 'Content-Type': mimeType,
                 'Content-Length': buffer.length,
-                'Cache-Control': 'public, max-age=86400, immutable',
+                'Cache-Control': 'private, max-age=3600',
                 'Access-Control-Allow-Origin': corsOrigin,
                 'Vary': 'Origin'
               });
@@ -1398,10 +1600,20 @@ const server = http.createServer(async (req, res) => {
         return res.end(JSON.stringify({ error: 'Photo not found' }));
       }
 
-      // 6e. Stream Check-Out Attendance Photo Binary with Instant Cache (Zero-lag Hydration)
+      // 6e. Stream Check-Out Attendance Photo Binary with Instant Cache (Authenticated)
       const photoOutMatch = cleanUrl.match(/^\/api\/attendance\/([^\/]+)\/photo-out$/);
       if (photoOutMatch && method === 'GET') {
-        const id = decodeURIComponent(photoOutMatch[1]);
+        const token = getAuthToken();
+        const user = token ? getCurrentUserFromToken(token) : null;
+        if (!user) {
+          return sendJson(401, { success: false, error: 'Unauthorized: Sesi masuk diperlukan untuk melihat foto presensi' });
+        }
+        const id = safeDecodeURIComponent(photoOutMatch[1]);
+        if (!id) return sendJson(400, { success: false, error: 'Bad Request: ID presensi tidak valid' });
+        const access = canAccessRecordMedia(user, 'attendances', id);
+        if (!access.allowed) {
+          return sendJson(access.status, { success: false, error: access.status === 404 ? 'Photo not found' : 'Forbidden: Anda tidak memiliki akses ke foto presensi ini' });
+        }
         const photoUrl = getAttendancePhotoOut(id);
         if (photoUrl) {
           if (photoUrl.startsWith('data:image/')) {
@@ -1412,7 +1624,7 @@ const server = http.createServer(async (req, res) => {
               res.writeHead(200, {
                 'Content-Type': mimeType,
                 'Content-Length': buffer.length,
-                'Cache-Control': 'public, max-age=86400, immutable',
+                'Cache-Control': 'private, max-age=3600',
                 'Access-Control-Allow-Origin': corsOrigin,
                 'Vary': 'Origin'
               });
@@ -1435,7 +1647,12 @@ const server = http.createServer(async (req, res) => {
         if (!user) {
           return sendJson(401, { success: false, error: 'Unauthorized: Sesi masuk diperlukan untuk melihat lampiran dokumen' });
         }
-        const id = decodeURIComponent(attachmentMatch[1]);
+        const id = safeDecodeURIComponent(attachmentMatch[1]);
+        if (!id) return sendJson(400, { success: false, error: 'Bad Request: ID lampiran tidak valid' });
+        const access = canAccessRecordMedia(user, 'approvals', id);
+        if (!access.allowed) {
+          return sendJson(access.status, { success: false, error: access.status === 404 ? 'Lampiran dokumen tidak ditemukan' : 'Forbidden: Anda tidak memiliki akses ke lampiran dokumen ini' });
+        }
         const attData = getApprovalAttachment(id);
         const attachmentStr = attData?.attachment;
         if (attachmentStr) {
@@ -1449,7 +1666,7 @@ const server = http.createServer(async (req, res) => {
                 'Content-Type': mimeType,
                 'Content-Length': buffer.length,
                 'Content-Disposition': `inline; filename="${filename}"`,
-                'Cache-Control': 'public, max-age=86400',
+                'Cache-Control': 'private, max-age=86400',
                 'Access-Control-Allow-Origin': corsOrigin,
                 'Vary': 'Origin'
               });
@@ -1595,9 +1812,22 @@ const server = http.createServer(async (req, res) => {
         return sendJson(200, result);
       }
 
-      // 7b. Submit New Approval Request (Leave, Permit, etc.)
+      // 7b. Submit New Approval Request (Leave, Permit, etc. - Authenticated)
       if (cleanUrl === '/api/approval/submit' && method === 'POST') {
+        const token = getAuthToken();
+        const user = token ? getCurrentUserFromToken(token) : null;
+        if (!user) {
+          return sendJson(401, { success: false, error: 'Unauthorized: Sesi tidak valid atau telah berakhir. Silakan login kembali.' });
+        }
         const body = await readBody();
+        const isPrivileged = isPrivilegedRole(user, ['admin', 'superuser', 'hr', 'finance']);
+        const isPmForTarget = isProjectManagerForEmployee(user, body?.employeeId);
+        if (!isPrivileged && !isPmForTarget) {
+          if (!isSelfIdentity(user, body)) {
+            return sendJson(403, { success: false, error: 'Forbidden: Anda hanya berwenang mengajukan permohonan untuk akun Anda sendiri' });
+          }
+          body.status = 'PENDING';
+        }
         const result = saveApproval(body);
         const savedItem = result.item || body;
         broadcastRealtimeEvent('APPROVAL_SUBMITTED', savedItem);
@@ -1681,7 +1911,7 @@ const server = http.createServer(async (req, res) => {
 
         let id;
         if (empDeleteMatch) {
-          id = decodeURIComponent(empDeleteMatch[1]);
+          id = safeDecodeURIComponent(empDeleteMatch[1]);
         } else {
           const body = await readBody();
           id = body?.id;
@@ -1771,7 +2001,10 @@ const server = http.createServer(async (req, res) => {
 
       if (cleanUrl.match(/^\/api\/work-calendar\/period\/([^\/]+)\/toggle$/) && (method === 'PUT' || method === 'POST')) {
         const match = cleanUrl.match(/^\/api\/work-calendar\/period\/([^\/]+)\/toggle$/);
-        const periodId = match ? decodeURIComponent(match[1]) : null;
+        const periodId = match ? safeDecodeURIComponent(match[1]) : null;
+        if (!periodId) {
+          return sendJson(400, { success: false, error: 'Bad Request: ID periode tidak valid' });
+        }
         const token = getAuthToken();
         const user = getCurrentUserFromToken(token);
         if (!user || !['admin', 'superuser', 'hr'].includes(user.systemRole)) {
@@ -1798,13 +2031,16 @@ const server = http.createServer(async (req, res) => {
       // CASUAL FIELD WORKER ATTENDANCE (PRESENSI TUKANG LAPANGAN)
       // =======================================================================
       if (cleanUrl === '/api/casual-workers' && method === 'GET') {
-        const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-        let projectId = urlObj.searchParams.get('projectId');
         const token = getAuthToken();
         const user = token ? getCurrentUserFromToken(token) : null;
+        if (!user) {
+          return sendJson(401, { success: false, error: 'Unauthorized' });
+        }
+        const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+        let projectId = urlObj.searchParams.get('projectId');
 
         // PM SCOPING: Fallback to assigned project only if no projectId requested
-        if (!projectId && user && user.systemRole === 'staff') {
+        if (!projectId && user.systemRole === 'staff') {
           const userProj = user.employee?.assignedProjectId || user.assignedProjectId;
           if (userProj) {
             projectId = userProj;
@@ -1846,6 +2082,11 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (cleanUrl === '/api/casual-attendances' && method === 'GET') {
+        const token = getAuthToken();
+        const user = token ? getCurrentUserFromToken(token) : null;
+        if (!user) {
+          return sendJson(401, { success: false, error: 'Unauthorized' });
+        }
         const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
         let projectId = urlObj.searchParams.get('projectId');
         const date = urlObj.searchParams.get('date');
@@ -1853,11 +2094,8 @@ const server = http.createServer(async (req, res) => {
         const endDate = urlObj.searchParams.get('endDate');
         const limit = urlObj.searchParams.get('limit') || 200;
 
-        const token = getAuthToken();
-        const user = token ? getCurrentUserFromToken(token) : null;
-
         // PM SCOPING: Fallback to assigned project only if no projectId requested
-        if (!projectId && user && user.systemRole === 'staff') {
+        if (!projectId && user.systemRole === 'staff') {
           const userProj = user.employee?.assignedProjectId || user.assignedProjectId;
           if (userProj) {
             projectId = userProj;
@@ -1925,7 +2163,7 @@ const server = http.createServer(async (req, res) => {
           id = body?.id;
         } else {
           const match = cleanUrl.match(/^\/api\/casual-attendances\/([^\/]+)$/);
-          id = match ? decodeURIComponent(match[1]) : null;
+          id = match ? safeDecodeURIComponent(match[1]) : null;
         }
         if (!id) return sendJson(400, { success: false, error: 'ID presensi tukang tidak valid' });
         deleteCasualAttendance(id, user);
@@ -1955,17 +2193,23 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (cleanUrl === '/api/audit-logs' && method === 'POST') {
+        const token = getAuthToken();
+        const user = token ? getCurrentUserFromToken(token) : null;
+        if (!user) {
+          return sendJson(401, { success: false, error: 'Unauthorized: Sesi masuk diperlukan untuk mencatat log audit' });
+        }
         const body = await readBody();
-        const clientIp = req.headers['cf-connecting-ip'] || 
-                         req.headers['x-real-ip'] || 
-                         (req.headers['x-forwarded-for'] ? req.headers['x-forwarded-for'].split(',')[0].trim() : null) || 
-                         req.socket.remoteAddress || 
-                         '127.0.0.1';
-        addAuditLog({
+        const clientIp = getClientIp(req);
+        const verifiedLog = {
           ...body,
-          ipAddress: body.ipAddress || clientIp
-        });
-        broadcastRealtimeEvent('AUDIT_LOG_ADDED', body);
+          userName: user.employee?.name || user.name || user.username,
+          userLoginId: user.username,
+          userNik: user.employee?.nik || body?.userNik || null,
+          userRole: user.systemRole || user.role,
+          ipAddress: clientIp
+        };
+        addAuditLog(verifiedLog);
+        broadcastRealtimeEvent('AUDIT_LOG_ADDED', verifiedLog);
         return sendJson(200, { success: true });
       }
 
@@ -2052,9 +2296,14 @@ const server = http.createServer(async (req, res) => {
 
       // Webhook for incoming WhatsApp message from gateway
       if (cleanUrl === '/api/wa/incoming' && method === 'POST') {
-        const internalSecret = req.headers['x-internal-secret'] || '';
-        const expectedSecret = process.env.INTERNAL_WA_SECRET || 'prime-internal-wa-2026';
-        if (internalSecret !== expectedSecret) {
+        const expectedSecret = process.env.INTERNAL_WA_SECRET;
+        if (!expectedSecret) {
+          return sendJson(503, { success: false, error: 'Service Unavailable: INTERNAL_WA_SECRET belum dikonfigurasi' });
+        }
+        const internalSecret = String(req.headers['x-internal-secret'] || '');
+        const secretBuf = Buffer.from(internalSecret);
+        const expectedBuf = Buffer.from(expectedSecret);
+        if (secretBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(secretBuf, expectedBuf)) {
           return sendJson(403, { success: false, error: 'Forbidden: Secret webhook tidak valid' });
         }
         const body = await readBody();
@@ -2212,6 +2461,14 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (cleanUrl === '/api/email/logs' && method === 'GET') {
+        const token = getAuthToken();
+        const user = token ? getCurrentUserFromToken(token) : null;
+        if (!user) {
+          return sendJson(401, { success: false, error: 'Unauthorized: Sesi masuk diperlukan' });
+        }
+        if (!['admin', 'superuser', 'hr', 'finance'].includes(user.systemRole)) {
+          return sendJson(403, { success: false, error: 'Forbidden' });
+        }
         const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
         const limit = parseInt(urlObj.searchParams.get('limit') || '50', 10);
         const logs = getEmailNotificationLogs(limit);
@@ -2417,17 +2674,21 @@ const server = http.createServer(async (req, res) => {
       return sendJson(404, { error: 'Not found' });
     } catch (err) {
       console.error(err);
-      return sendJson(500, { error: err.message });
+      const status = err?.statusCode === 413 || err?.statusCode === 400 ? err.statusCode : 500;
+      return sendJson(status, { success: false, error: err.message });
     }
   }
 
   // Static File Serving (from dist/) with Path Traversal Protection (CWE-22)
   const resolvedDist = path.resolve(distPath);
-  let safeSubPath = cleanUrl === '/' ? '/index.html' : decodeURIComponent(cleanUrl);
-  let filePath = path.resolve(resolvedDist, '.' + safeSubPath);
+  const safeSubPath = cleanUrl === '/' ? '/index.html' : safeDecodeURIComponent(cleanUrl);
+  if (safeSubPath === null) {
+    return sendJson(400, { error: 'Bad Request: Malformed URI' });
+  }
+  let filePath = path.resolve(resolvedDist, safeSubPath.replace(/^\/+/, ''));
 
   // Security guard against directory traversal
-  if (!filePath.startsWith(resolvedDist)) {
+  if (filePath !== resolvedDist && !filePath.startsWith(resolvedDist + path.sep)) {
     return sendJson(403, { error: 'Forbidden' });
   }
 
@@ -2523,7 +2784,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 // ==========================================
-// NATIVE WEBSOCKET SERVER ATTACHMENT
+// NATIVE WEBSOCKET SERVER ATTACHMENT (Authenticated)
 // ==========================================
 const wss = new WebSocketServer({
   server,
@@ -2539,6 +2800,19 @@ const wss = new WebSocketServer({
       } catch (e) {
         return callback(false, 400, 'Bad Request');
       }
+    }
+    let token = null;
+    const authHeader = info.req?.headers?.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      token = authHeader.substring(7).trim();
+    } else {
+      try {
+        token = new URL(info.req?.url || '', 'http://localhost').searchParams.get('token');
+      } catch (e) {}
+    }
+    const user = token ? getCurrentUserFromToken(token) : null;
+    if (!user) {
+      return callback(false, 401, 'Unauthorized');
     }
     callback(true);
   }
@@ -2595,3 +2869,41 @@ server.listen(PORT, () => {
   console.log(`[Realtime Engine] WebSocket & SSE aktif`);
   startWaBackgroundScheduler();
 });
+
+let isShuttingDown = false;
+function gracefulShutdown(signal) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  console.log(`[Shutdown] Menerima sinyal ${signal}, menutup koneksi server & SQLite secara aman...`);
+
+  clearInterval(heartbeatInterval);
+  clearInterval(rateLimitCleanupInterval);
+  try { stopWaBackgroundScheduler(); } catch (e) {}
+
+  for (const client of sseClients) {
+    try { client.end(); } catch (e) {}
+  }
+  sseClients.clear();
+
+  for (const client of wsClients) {
+    try { client.close(1001, 'Server shutting down'); } catch (e) {}
+  }
+  wsClients.clear();
+
+  try { wss.close(); } catch (e) {}
+
+  const forceTimer = setTimeout(() => {
+    closeDatabase();
+    process.exit(0);
+  }, 8000);
+  forceTimer.unref();
+
+  server.close(() => {
+    clearTimeout(forceTimer);
+    closeDatabase();
+    process.exit(0);
+  });
+}
+
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));

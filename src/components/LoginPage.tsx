@@ -82,6 +82,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenKios
     countdown: number;
     verifiedToken?: string | null;
     verifiedUser?: AuthUser | null;
+    proofToken?: string | null;
   } | null>(null);
 
   const faceVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -179,7 +180,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenKios
     if (!pendingLogin) return;
 
     if (pendingLogin.countdown <= 0) {
-      const { employee, score, matchedPose, verifiedUser, verifiedToken } = pendingLogin;
+      const { employee, score, matchedPose, verifiedUser, verifiedToken, proofToken } = pendingLogin;
       setPendingLogin(null);
       if (verifiedUser && verifiedToken) {
         api.setAuthToken(verifiedToken);
@@ -188,7 +189,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenKios
         onLoginSuccess(verifiedUser, verifiedToken);
         return;
       }
-      executeBiometricLogin(employee, score, matchedPose);
+      executeBiometricLogin(employee, score, matchedPose, proofToken);
       return;
     }
 
@@ -210,7 +211,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenKios
 
   const handleConfirmLoginNow = () => {
     if (!pendingLogin) return;
-    const { employee, score, matchedPose, verifiedUser, verifiedToken } = pendingLogin;
+    const { employee, score, matchedPose, verifiedUser, verifiedToken, proofToken } = pendingLogin;
     setPendingLogin(null);
     if (verifiedUser && verifiedToken) {
       api.setAuthToken(verifiedToken);
@@ -219,7 +220,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenKios
       onLoginSuccess(verifiedUser, verifiedToken);
       return;
     }
-    executeBiometricLogin(employee, score, matchedPose);
+    executeBiometricLogin(employee, score, matchedPose, proofToken);
   };
 
   // Real-time 1:N Facial Recognition Loop for Login (OpenCV YuNet + SFace 128D)
@@ -303,7 +304,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenKios
                 matchedPose: 'front',
                 countdown: 4,
                 verifiedToken: resp.token,
-                verifiedUser: resp.user
+                verifiedUser: resp.user,
+                proofToken: resp.proofToken
               });
               return 100;
             }
@@ -331,14 +333,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenKios
   }, [loginMode, cameraActive, isFaceAuthenticating, pendingLogin]);
 
   // Execute Biometric Login on Server
-  const executeBiometricLogin = async (emp: any, matchScore: number, matchedPose: any) => {
+  const executeBiometricLogin = async (emp: any, matchScore: number, matchedPose: any, proofToken?: string | null) => {
     try {
       setIsLoading(true);
       setErrorMessage(null);
       const res = await api.loginWithBiometric(emp.id, {
         matchScore,
         matchedPose,
-        isVerified: true
+        isVerified: true,
+        proofToken
       });
       if (res.success && res.user && res.token) {
         playTone(1318.51, 'sine', 0.35); // Celebration chime

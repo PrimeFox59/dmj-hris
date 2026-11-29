@@ -22,9 +22,12 @@ const secretPath = path.join(dataDir, 'auth.secret');
 let AUTH_SECRET = '';
 if (fs.existsSync(secretPath)) {
   AUTH_SECRET = fs.readFileSync(secretPath, 'utf-8').trim();
-} else {
+}
+if (!AUTH_SECRET || AUTH_SECRET.length < 32) {
   AUTH_SECRET = crypto.randomBytes(32).toString('hex');
-  fs.writeFileSync(secretPath, AUTH_SECRET, 'utf-8');
+  fs.writeFileSync(secretPath, AUTH_SECRET, { encoding: 'utf-8', mode: 0o600 });
+} else {
+  try { fs.chmodSync(secretPath, 0o600); } catch (e) {}
 }
 
 export function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
@@ -74,6 +77,33 @@ export function verifyToken(token) {
   }
 }
 
+export function generateBiometricProof(employeeId, matchScore) {
+  const payload = {
+    purpose: 'BIOMETRIC_VERIFIED',
+    employeeId: String(employeeId || '').trim(),
+    matchScore: Number(matchScore) || 0,
+    exp: Date.now() + 120000 // 2 minutes short-lived proof
+  };
+  const json = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto.createHmac('sha256', AUTH_SECRET).update(json).digest('base64url');
+  return `${json}.${sig}`;
+}
+
+export function verifyBiometricProof(proofToken, expectedIds = []) {
+  const payload = verifyToken(proofToken);
+  if (!payload || payload.purpose !== 'BIOMETRIC_VERIFIED') return null;
+  if (!payload.exp || Date.now() > payload.exp) return null;
+  const score = Number(payload.matchScore);
+  if (!Number.isFinite(score) || score < 70) return null;
+  if (Array.isArray(expectedIds) && expectedIds.length > 0) {
+    const cleanExpected = expectedIds.map(v => String(v || '').trim()).filter(Boolean);
+    if (!cleanExpected.includes(String(payload.employeeId || '').trim())) {
+      return null;
+    }
+  }
+  return payload;
+}
+
 let dbInstance = null;
 
 export function getDatabase() {
@@ -91,6 +121,18 @@ export function getDatabase() {
     initializeSchema(dbInstance);
   }
   return dbInstance;
+}
+
+export function closeDatabase() {
+  if (dbInstance) {
+    try {
+      dbInstance.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+    } catch (e) {}
+    try {
+      dbInstance.close();
+    } catch (e) {}
+    dbInstance = null;
+  }
 }
 
 export function getDbInfo() {
@@ -3366,16 +3408,13 @@ export function getEnrolledBiometricGallery() {
       if (data.status !== 'INACTIVE') {
         enrolled.push({
           id: r.id,
-          nik: r.nik,
           name: r.name,
           role: r.role,
           department: r.department,
           position: r.position,
-          loginUsername: r.loginUsername || data.loginUsername || null,
           hasBiometric: true,
           biometric: {
-            isEnrolled: true,
-            samples: bio.samples
+            isEnrolled: true
           }
         });
       }
@@ -3760,15 +3799,19 @@ export function authenticateUser(identifier, password, ipAddress = '127.0.0.1') 
 export function authenticateByBiometric(employeeId, biometricVerification = {}) {
   const db = getDatabase();
   if (!employeeId) return { success: false, error: 'ID Karyawan tidak valid' };
+  const proofToken = biometricVerification?.proofToken;
+  if (!proofToken) {
+    return { success: false, error: 'Bukti verifikasi biometrik server-side wajib disertakan' };
+  }
 
   const cleanId = String(employeeId).trim();
 
-  // 1. Cari akun user yang terhubung ke employeeId ini
+  // 1. Cari akun user yang terhubung ke employeeId ini (tanpa auto-provision)
   let user = db.prepare("SELECT * FROM user_accounts WHERE (employee_id = ? OR id = ?) AND status = 'active';").get(cleanId, cleanId);
 
   // Fallback untuk EMP-001 (Galih Primananda / Superuser)
   if (!user && (cleanId === 'EMP-001' || cleanId.toLowerCase() === 'admin' || cleanId === 'DMJ-2024-001')) {
-    user = db.prepare("SELECT * FROM user_accounts WHERE username = 'admin';").get();
+    user = db.prepare("SELECT * FROM user_accounts WHERE username = 'admin' AND status = 'active';").get();
   }
 
   // Fallback pencarian fleksibel via tabel employees (NIK / ID)
@@ -3780,36 +3823,22 @@ export function authenticateByBiometric(employeeId, biometricVerification = {}) 
     `).get(cleanId, cleanId, cleanId);
   }
 
-  // Auto-provision user account jika employee terdaftar tapi user_accounts belum ada
-  if (!user) {
-    const empRow = db.prepare('SELECT id, nik, name, role, email, data_json FROM employees WHERE id = ? OR nik = ?;').get(cleanId, cleanId);
-    if (empRow) {
-      let parsedEmp = {};
-      try { parsedEmp = JSON.parse(empRow.data_json); } catch (e) {}
-      const loginId = parsedEmp.loginId || (empRow.id === 'EMP-001' ? 'admin' : empRow.id);
-      const email = parsedEmp.email || empRow.email || `${loginId}@primeprojectx.net`;
-      const role = parsedEmp.role || empRow.role || 'Employee';
-      const systemRole = empRow.id === 'EMP-001' ? 'superuser' : (parsedEmp.systemRole === 'admin' ? 'hr' : parsedEmp.systemRole || 'staff');
-      const { hash, salt } = hashPassword('zzz');
-      const userId = `USR-${empRow.id}`;
-      db.prepare(`
-        INSERT OR REPLACE INTO user_accounts (
-          id, employee_id, email, username, password_hash, salt, role, system_role, status, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
-      `).run(userId, empRow.id, email, loginId, hash, salt, role, systemRole);
-      user = db.prepare("SELECT * FROM user_accounts WHERE id = ?;").get(userId);
-    }
-  }
-
   if (!user) {
     return { success: false, error: 'Akun login untuk karyawan ini belum aktif atau belum terdaftar di sistem.' };
   }
 
   // 2. Ambil data profil karyawan
   let employee = null;
-  const empRow = db.prepare('SELECT id, nik, name, data_json FROM employees WHERE id = ?;').get(employeeId);
+  const lookupEmpId = user.employee_id || cleanId;
+  const empRow = db.prepare('SELECT id, nik, name, data_json FROM employees WHERE id = ? OR nik = ?;').get(lookupEmpId, cleanId);
   if (empRow) {
     try { employee = JSON.parse(empRow.data_json); } catch (e) {}
+  }
+
+  // Verifikasi bukti HMAC biometrik server-side yang diterbitkan oleh /api/auth/biometric-verify
+  const verifiedProof = verifyBiometricProof(proofToken, [cleanId, user.employee_id, empRow?.id, empRow?.nik]);
+  if (!verifiedProof) {
+    return { success: false, error: 'Bukti verifikasi biometrik tidak valid atau telah kedaluwarsa.' };
   }
 
   if (employee && employee.status === 'INACTIVE') {
@@ -3834,7 +3863,7 @@ export function authenticateByBiometric(employeeId, biometricVerification = {}) 
     userRole: user.system_role,
     module: 'AUTH_BIOMETRIC',
     status: 'SUCCESS',
-    details: `Login Biometrik Wajah 1:N Berhasil untuk ${employee?.name || user.username} (${user.role} / ${user.system_role}) - Skor Kemiripan: ${biometricVerification?.matchScore || 0}%`
+    details: `Login Biometrik Wajah 1:N Berhasil untuk ${employee?.name || user.username} (${user.role} / ${user.system_role}) - Skor Kemiripan: ${verifiedProof.matchScore}%`
   });
 
   const canonicalSystemRole = employee?.systemRole || user.system_role || 'staff';
