@@ -34,10 +34,11 @@ import {
   HardHat,
   Shield,
   ShieldCheck,
-  CreditCard,
   Lock,
   LogOut,
-  LogIn
+  LogIn,
+  Syringe,
+  Wallet
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { Employee, ApprovalItem, AttendanceRecord, LeaveType, SystemRole, getEffectiveSystemRole, Project, KasbonRecord, KasbonRepaymentType, KasbonInstallmentSchedule, AnnualWorkCalendarConfig } from '../types';
@@ -522,7 +523,7 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
     },
     {
       type: 'PERMIT' as const,
-      icon: FileText,
+      icon: Syringe,
       bgClass: 'bg-[#2563EB] hover:bg-[#1D4ED8]',
       color: '#2563EB',
       title: 'Ajukan Izin / Sakit',
@@ -538,7 +539,7 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
     },
     {
       type: 'KASBON' as const,
-      icon: CreditCard,
+      icon: Wallet,
       bgClass: 'bg-[#7C3AED] hover:bg-[#6D28D9]',
       color: '#7C3AED',
       title: 'Ajukan Kasbon Pribadi',
@@ -1254,13 +1255,13 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
           {[
             { id: 'ALL', label: 'Semua Kategori', icon: Filter },
             { id: 'LEAVE', label: 'Cuti Tahunan & Roster', icon: Plane },
-            { id: 'PERMIT', label: 'Izin Sakit / Pribadi', icon: FileText },
+            { id: 'PERMIT', label: 'Izin Sakit / Pribadi', icon: Syringe },
             { id: 'ATTENDANCE_CORRECTION', label: 'Koreksi Absensi Mandiri', icon: CheckSquare },
             { id: 'LATE_JUSTIFICATION', label: 'Keterlambatan', icon: Clock },
             { id: 'EARLY_CHECKOUT', label: 'Pulang Lebih Awal', icon: LogOut },
             { id: 'OUT_OF_GEOFENCE', label: 'Presensi Luar Area', icon: MapPin },
             { id: 'DINAS_LUAR', label: 'Dinas Luar Mendadak', icon: Briefcase },
-            { id: 'KASBON', label: 'Kasbon Pribadi', icon: CreditCard },
+            { id: 'KASBON', label: 'Kasbon Pribadi', icon: Wallet },
             { id: 'SLIP_ACCESS', label: 'Izin Buka Slip (10 Mnt)', icon: Lock }
           ].map(tab => {
             const Icon = tab.icon;
@@ -1674,7 +1675,7 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
                               title={`Tipe: Pengajuan Kasbon Pribadi • ${item.title}`}
                               className="w-7 h-7 rounded-lg bg-purple-100 text-purple-800 border border-purple-200/90 flex items-center justify-center shadow-2xs hover:scale-110 transition-transform cursor-help"
                             >
-                              <CreditCard className="w-3.5 h-3.5 text-purple-700" />
+                              <Wallet className="w-3.5 h-3.5 text-purple-700" />
                             </div>
                           ) : item.type === 'SLIP_ACCESS' ? (
                             <div
@@ -2369,7 +2370,7 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
                   }`}>
                     {newRequestType === 'KASBON' ? (
                       <>
-                        <CreditCard className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <Wallet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                         <span className="truncate">Divisi Finance (Otorisasi Kasbon)</span>
                       </>
                     ) : currentUserProject && currentUserProjectManager ? (
@@ -2392,7 +2393,7 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
                 <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-50/90 via-teal-50/50 to-white border border-emerald-200 space-y-4">
                   <div className="flex items-center justify-between pb-2 border-b border-emerald-200/80">
                     <span className="font-bold flex items-center gap-1.5 text-xs text-emerald-950 font-mono-code">
-                      <CreditCard className="w-4 h-4 text-emerald-600" />
+                      <Wallet className="w-4 h-4 text-emerald-600" />
                       Detail Pinjaman Kasbon & Skema Potongan
                     </span>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono-code bg-white text-emerald-800 border border-emerald-200">

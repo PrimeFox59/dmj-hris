@@ -7,7 +7,6 @@ import {
   Clock,
   Briefcase,
   Calendar,
-  FileText,
   Filter,
   Plus,
   Search,
@@ -35,7 +34,9 @@ import {
   Paperclip,
   Eye,
   LogIn,
-  LogOut
+  LogOut,
+  Syringe,
+  Wallet
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { Employee, ApprovalItem, AttendanceRecord, LeaveType, SystemRole, getEffectiveSystemRole, Project, KasbonRecord, KasbonRepaymentType, KasbonInstallmentSchedule, AnnualWorkCalendarConfig } from '../types';
@@ -290,7 +291,7 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
     },
     {
       type: 'PERMIT' as const,
-      icon: FileText,
+      icon: Syringe,
       bgClass: 'bg-[#2563EB] hover:bg-[#1D4ED8]',
       color: '#2563EB',
       title: 'Ajukan Izin / Sakit',
@@ -306,7 +307,7 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
     },
     {
       type: 'KASBON' as const,
-      icon: CreditCard,
+      icon: Wallet,
       bgClass: 'bg-[#7C3AED] hover:bg-[#6D28D9]',
       color: '#7C3AED',
       title: 'Ajukan Kasbon Pribadi',
