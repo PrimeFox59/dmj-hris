@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { resolveEffectiveLeaveQuota } from '../utils/tenure';
 import {
   Calendar,
   Clock,
@@ -589,7 +590,7 @@ export const LeaveGanttChartTab: React.FC<LeaveGanttChartTabProps> = ({
         const empSpans = employeeSpansMap.get(emp.id) || [];
         const planSpans = empSpans.filter(s => s.category === 'PLAN');
         const actualSpans = empSpans.filter(s => s.category === 'ACTUAL');
-        const empRemaining = Math.max(0, (emp.leaveQuota || 12) - (emp.usedLeave || 0));
+        const empRemaining = Math.max(0, resolveEffectiveLeaveQuota(emp) - (emp.usedLeave || 0));
         const locationLabel = emp.workLocationType === 'NON_LOKAL' ? 'Non-Lokal (Site)' : 'Lokal';
         const projectLabel = emp.assignedProjectId || 'Kantor Pusat DMJ';
 
@@ -724,7 +725,7 @@ export const LeaveGanttChartTab: React.FC<LeaveGanttChartTabProps> = ({
         const actualSpans = empSpans.filter(s => s.category === 'ACTUAL');
         const totalPlanDays = planSpans.reduce((sum, s) => sum + (s.daysCount || 0), 0);
         const totalActualDays = actualSpans.reduce((sum, s) => sum + (s.daysCount || 0), 0);
-        const remaining = Math.max(0, (emp.leaveQuota || 12) - (emp.usedLeave || 0));
+        const remaining = Math.max(0, resolveEffectiveLeaveQuota(emp) - (emp.usedLeave || 0));
         const isCurrentlyActive = actualSpans.some(s => s.startDate <= todayStr && todayStr <= s.endDate);
 
         return {
@@ -1337,7 +1338,7 @@ export const LeaveGanttChartTab: React.FC<LeaveGanttChartTabProps> = ({
                           ) : (
                             <div>
                               <span className="text-[10px] font-bold text-blue-700 font-mono-code block">
-                                Sisa: {emp.leaveQuota - emp.usedLeave} / {emp.leaveQuota}
+                                Sisa: {Math.max(0, resolveEffectiveLeaveQuota(emp) - (emp.usedLeave || 0))} / {resolveEffectiveLeaveQuota(emp)}
                               </span>
                               <span className="text-[9px] text-slate-400">Tahunan</span>
                             </div>

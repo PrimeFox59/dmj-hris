@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { resolveEffectiveLeaveQuota } from '../utils/tenure';
 import {
   Bell,
   CheckCircle2,
@@ -164,7 +165,7 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
   const [waiveLateDeduction, setWaiveLateDeduction] = useState<boolean>(true);
 
   // Perhitungan Hak & Saldo Cuti Karyawan
-  const annualLeaveQuota = typeof currentUser.leaveQuota === 'number' ? currentUser.leaveQuota : 12;
+  const annualLeaveQuota = resolveEffectiveLeaveQuota(currentUser);
   const annualLeaveUsed = typeof currentUser.usedLeave === 'number' ? currentUser.usedLeave : 0;
 
   const pendingAnnualLeaveDays = React.useMemo(() => {

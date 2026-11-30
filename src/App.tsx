@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { resolveEffectiveLeaveQuota } from './utils/tenure';
 import { Zap, Crown, Lock } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
@@ -1344,7 +1345,7 @@ export function App() {
                     const unpaidDays = item.unpaidLeaveDays || 0;
                     return {
                       ...e,
-                      usedLeave: Math.min(e.leaveQuota || 12, (e.usedLeave || 0) + daysToDeduct),
+                      usedLeave: Math.min(resolveEffectiveLeaveQuota(e), (e.usedLeave || 0) + daysToDeduct),
                       unpaidLeaveDaysTotal: unpaidDays > 0 ? (e.unpaidLeaveDaysTotal || 0) + unpaidDays : e.unpaidLeaveDaysTotal
                     };
                   }
@@ -1381,7 +1382,7 @@ export function App() {
                     const unpaidDays = item.unpaidLeaveDays || 0;
                     return {
                       ...e,
-                      usedLeave: Math.min(e.leaveQuota || 12, (e.usedLeave || 0) + daysToDeduct),
+                      usedLeave: Math.min(resolveEffectiveLeaveQuota(e), (e.usedLeave || 0) + daysToDeduct),
                       unpaidLeaveDaysTotal: unpaidDays > 0 ? (e.unpaidLeaveDaysTotal || 0) + unpaidDays : e.unpaidLeaveDaysTotal
                     };
                   }

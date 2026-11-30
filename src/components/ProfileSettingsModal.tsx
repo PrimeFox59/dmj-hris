@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom';
 import React, { useState, useRef, useEffect } from 'react';
+import { calculateTenure, resolveEffectiveLeaveQuota } from '../utils/tenure';
 import {
   X,
   User,
@@ -732,12 +733,27 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                     <span className="font-bold text-emerald-700">{currentUser.employmentType}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-400 block font-mono-code">Tanggal Masuk:</span>
-                    <span className="font-semibold text-slate-700 font-mono-code">{currentUser.joinDate}</span>
+                    <span className="text-[10px] text-slate-400 block font-mono-code">Tanggal Masuk & Masa Kerja:</span>
+                    <span className="font-semibold text-slate-700 font-mono-code block">{currentUser.joinDate || '-'}</span>
+                    <span className={`text-[11px] font-bold ${calculateTenure(currentUser.joinDate).isEligibleForAnnualLeave ? 'text-emerald-700' : 'text-amber-700'}`}>
+                      {calculateTenure(currentUser.joinDate).label}
+                      {!calculateTenure(currentUser.joinDate).isEligibleForAnnualLeave ? ' (< 1 Thn)' : ''}
+                    </span>
                   </div>
                   <div>
                     <span className="text-[10px] text-slate-400 block font-mono-code">Kuota Cuti:</span>
-                    <span className="font-semibold text-slate-700">{currentUser.leaveQuota} hari (Sisa: {currentUser.leaveQuota - currentUser.usedLeave})</span>
+                    {(() => {
+                      const effQuota = resolveEffectiveLeaveQuota(currentUser);
+                      const rem = Math.max(0, effQuota - (currentUser.usedLeave || 0));
+                      return (
+                        <span className="font-semibold text-slate-700">
+                          {effQuota} hari (Sisa: {rem})
+                          {!calculateTenure(currentUser.joinDate).isEligibleForAnnualLeave && (
+                            <span className="block text-[10px] text-amber-700 font-semibold">Belum berhak cuti (&lt; 1 Tahun)</span>
+                          )}
+                        </span>
+                      );
+                    })()}
                   </div>
                   <div className="sm:col-span-2">
                     <span className="text-[10px] text-slate-400 block font-mono-code">Status Biometrik Keamanan:</span>

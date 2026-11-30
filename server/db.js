@@ -30,6 +30,57 @@ if (!AUTH_SECRET || AUTH_SECRET.length < 32) {
   try { fs.chmodSync(secretPath, 0o600); } catch (e) {}
 }
 
+export function calculateTenure(joinDate) {
+  if (!joinDate || typeof joinDate !== 'string') {
+    return { years: 0, months: 0, days: 0, isEligibleForAnnualLeave: false, label: 'Belum Diatur' };
+  }
+  const match = joinDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) {
+    return { years: 0, months: 0, days: 0, isEligibleForAnnualLeave: false, label: 'Belum Diatur' };
+  }
+  const jy = Number(match[1]);
+  const jm = Number(match[2]);
+  const jd = Number(match[3]);
+  const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+  const [ty, tm, td] = todayStr.split('-').map(Number);
+
+  if (ty < jy || (ty === jy && tm < jm) || (ty === jy && tm === jm && td < jd)) {
+    return { years: 0, months: 0, days: 0, isEligibleForAnnualLeave: false, label: 'Belum Bergabung' };
+  }
+
+  let years = ty - jy;
+  let months = tm - jm;
+  let days = td - jd;
+
+  if (days < 0) {
+    const prevMonthLastDay = new Date(ty, tm - 1, 0).getDate();
+    days += prevMonthLastDay;
+    months -= 1;
+  }
+  if (months < 0) {
+    months += 12;
+    years -= 1;
+  }
+
+  const isEligibleForAnnualLeave = years >= 1;
+  let label = '';
+  if (years >= 1) {
+    label = months > 0 ? `${years} Tahun ${months} Bulan` : `${years} Tahun`;
+  } else if (months > 0) {
+    label = days > 0 ? `${months} Bulan ${days} Hari` : `${months} Bulan`;
+  } else {
+    label = `${days} Hari`;
+  }
+
+  return { years, months, days, isEligibleForAnnualLeave, label };
+}
+
+export function resolveEffectiveLeaveQuota(emp) {
+  if (!emp) return 0;
+  if (!calculateTenure(emp.joinDate).isEligibleForAnnualLeave) return 0;
+  return typeof emp.leaveQuota === 'number' ? emp.leaveQuota : 12;
+}
+
 export function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
   const hash = crypto.scryptSync(password, salt, 64).toString('hex');
   return { hash, salt };
@@ -913,6 +964,7 @@ export function getAllData(targetUser = null) {
   let employees = db.prepare('SELECT id, assignedProjectId, data_json FROM employees ORDER BY name ASC;').all().map(r => {
     let emp = {};
     try { emp = JSON.parse(r.data_json); } catch (e) {}
+    emp.leaveQuota = resolveEffectiveLeaveQuota(emp);
     if (r.assignedProjectId && (!emp.assignedProjectId || emp.assignedProjectId !== r.assignedProjectId)) {
       emp.assignedProjectId = r.assignedProjectId;
     }
@@ -2469,7 +2521,8 @@ export function updateApproval(id, status, reviewNote, reviewedBy = 'Direksi / H
           } else {
             // SAKIT TANPA SURAT DOKTER: Memotong jatah cuti tahunan
             item.leaveDeductionWaived = false;
-            emp.usedLeave = Math.min(emp.leaveQuota || 12, (emp.usedLeave || 0) + coveredDays);
+            emp.leaveQuota = resolveEffectiveLeaveQuota(emp);
+            emp.usedLeave = Math.min(emp.leaveQuota, (emp.usedLeave || 0) + coveredDays);
             if (unpaidDays > 0) {
               emp.unpaidLeaveDaysTotal = (emp.unpaidLeaveDaysTotal || 0) + unpaidDays;
             }
@@ -2488,7 +2541,8 @@ export function updateApproval(id, status, reviewNote, reviewedBy = 'Direksi / H
             emp.nonLokalLeaveConfig.nextEligibleLeaveDate = `${nextY}-${String(nextM).padStart(2, '0')}-${String(Math.min(d, 28)).padStart(2, '0')}`;
           } catch (e) {}
         } else if (item.type === 'LEAVE' && (item.leaveType === 'CUTI_TAHUNAN' || !item.leaveType)) {
-          emp.usedLeave = Math.min(emp.leaveQuota || 12, (emp.usedLeave || 0) + coveredDays);
+          emp.leaveQuota = resolveEffectiveLeaveQuota(emp);
+          emp.usedLeave = Math.min(emp.leaveQuota, (emp.usedLeave || 0) + coveredDays);
           if (unpaidDays > 0) {
             emp.unpaidLeaveDaysTotal = (emp.unpaidLeaveDaysTotal || 0) + unpaidDays;
           }
@@ -2641,7 +2695,7 @@ export function saveApproval(item) {
         try {
           const empData = JSON.parse(empRow.data_json);
           const requested = Number(item.daysCount) || 1;
-          const quota = typeof empData.leaveQuota === 'number' ? empData.leaveQuota : 12;
+          const quota = resolveEffectiveLeaveQuota(empData);
           const used = typeof empData.usedLeave === 'number' ? empData.usedLeave : 0;
           const remaining = Math.max(0, quota - used);
           if (requested > remaining) {
@@ -2684,7 +2738,7 @@ export function saveApproval(item) {
             item.requiresHrApproval = true;
           }
         } else if (item.leaveType === 'CUTI_TAHUNAN' || !item.leaveType) {
-          const quota = typeof empData.leaveQuota === 'number' ? empData.leaveQuota : 12;
+          const quota = resolveEffectiveLeaveQuota(empData);
           const used = typeof empData.usedLeave === 'number' ? empData.usedLeave : 0;
           remaining = Math.max(0, quota - used);
         }
@@ -3058,6 +3112,9 @@ export function saveEmployee(emp, operatorUser = null) {
     emp.loginId = cleanLoginId;
   }
 
+  // Kebijakan Masa Kerja: karyawan dengan masa kerja < 1 tahun otomatis mendapat jatah cuti tahunan 0
+  emp.leaveQuota = resolveEffectiveLeaveQuota(emp);
+
   db.prepare(`
     INSERT OR REPLACE INTO employees (
       id, nik, name, email, phone, role, department, position,
@@ -3069,7 +3126,7 @@ export function saveEmployee(emp, operatorUser = null) {
     emp.id, emp.nik, emp.name, emp.email || null, emp.phone || null, targetRole,
     emp.department || null, emp.position || null, emp.employmentType || 'TETAP', emp.joinDate || null,
     emp.assignedProjectId || null, emp.baseSalary ?? 0, emp.fixedAllowance ?? 0,
-    emp.dailyAllowance ?? 0, emp.leaveQuota ?? 12, emp.usedLeave ?? 0,
+    emp.dailyAllowance ?? 0, typeof emp.leaveQuota === 'number' ? emp.leaveQuota : 12, emp.usedLeave ?? 0,
     emp.bankAccount ? JSON.stringify(emp.bankAccount) : null, emp.avatar || null, JSON.stringify(emp)
   );
 
@@ -3745,7 +3802,10 @@ export function authenticateUser(identifier, password, ipAddress = '127.0.0.1') 
   if (user.employee_id) {
     const empRow = db.prepare('SELECT data_json FROM employees WHERE id = ?;').get(user.employee_id);
     if (empRow) {
-      try { employee = JSON.parse(empRow.data_json); } catch (e) {}
+      try {
+        employee = JSON.parse(empRow.data_json);
+        if (employee) employee.leaveQuota = resolveEffectiveLeaveQuota(employee);
+      } catch (e) {}
     }
   }
 
@@ -3892,7 +3952,10 @@ export function getCurrentUserFromToken(token) {
   if (user.employee_id) {
     const empRow = db.prepare('SELECT data_json FROM employees WHERE id = ?;').get(user.employee_id);
     if (empRow) {
-      try { employee = JSON.parse(empRow.data_json); } catch (e) {}
+      try {
+        employee = JSON.parse(empRow.data_json);
+        if (employee) employee.leaveQuota = resolveEffectiveLeaveQuota(employee);
+      } catch (e) {}
     }
   }
 
@@ -5858,7 +5921,8 @@ export function getEmployeesForExport(requestingUser = null, filters = {}) {
       'Jabatan': r.position || r.role || '',
       'Status Kerja': r.employmentType || 'TETAP',
       'Tanggal Bergabung': r.joinDate || '',
-      'Kuota Cuti': r.leaveQuota ?? 12,
+      'Masa Kerja': calculateTenure(r.joinDate).label,
+      'Kuota Cuti': resolveEffectiveLeaveQuota({ joinDate: r.joinDate, leaveQuota: r.leaveQuota }),
       'Cuti Terpakai': r.usedLeave ?? 0
     };
 

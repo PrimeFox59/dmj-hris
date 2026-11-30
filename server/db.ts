@@ -17,6 +17,7 @@ import type {
   ApprovalItem,
   SalaryRuleConfig
 } from '../src/types/index.ts';
+import { resolveEffectiveLeaveQuota } from '../src/utils/tenure.ts';
 
 // Determine root directory
 const __filename = fileURLToPath(import.meta.url);
@@ -503,6 +504,7 @@ export function getAllData() {
   const employees: Employee[] = (db.prepare('SELECT data_json FROM employees ORDER BY name ASC;').all() as any[])
     .map(row => {
       const emp = JSON.parse(row.data_json);
+      emp.leaveQuota = resolveEffectiveLeaveQuota(emp);
       if (emp.biometric && emp.biometric.samples) {
         const { samples, ...cleanBiometric } = emp.biometric;
         emp.biometric = { ...cleanBiometric, hasSamples: true };
@@ -1107,7 +1109,8 @@ export function updateApproval(
             item.leaveDeductionWaived = true;
           } else {
             item.leaveDeductionWaived = false;
-            emp.usedLeave = Math.min(emp.leaveQuota || 12, (emp.usedLeave || 0) + coveredDays);
+            emp.leaveQuota = resolveEffectiveLeaveQuota(emp);
+            emp.usedLeave = Math.min(emp.leaveQuota, (emp.usedLeave || 0) + coveredDays);
             if (unpaidDays > 0) {
               emp.unpaidLeaveDaysTotal = (emp.unpaidLeaveDaysTotal || 0) + unpaidDays;
             }
@@ -1126,7 +1129,8 @@ export function updateApproval(
             emp.nonLokalLeaveConfig.nextEligibleLeaveDate = `${nextY}-${String(nextM).padStart(2, '0')}-${String(Math.min(d, 28)).padStart(2, '0')}`;
           } catch (e) {}
         } else if (item.type === 'LEAVE' && (item.leaveType === 'CUTI_TAHUNAN' || !item.leaveType)) {
-          emp.usedLeave = Math.min(emp.leaveQuota || 12, (emp.usedLeave || 0) + coveredDays);
+          emp.leaveQuota = resolveEffectiveLeaveQuota(emp);
+          emp.usedLeave = Math.min(emp.leaveQuota, (emp.usedLeave || 0) + coveredDays);
           if (unpaidDays > 0) {
             emp.unpaidLeaveDaysTotal = (emp.unpaidLeaveDaysTotal || 0) + unpaidDays;
           }
@@ -1196,6 +1200,7 @@ export function saveEmployee(emp: Employee) {
     emp.role = 'Finance';
   }
   emp.systemRole = targetSysRole;
+  emp.leaveQuota = resolveEffectiveLeaveQuota(emp);
 
   const insert = db.prepare(`
     INSERT OR REPLACE INTO employees (
@@ -1221,7 +1226,7 @@ export function saveEmployee(emp: Employee) {
     emp.baseSalary ?? 0,
     emp.fixedAllowance ?? 0,
     emp.dailyAllowance ?? 0,
-    emp.leaveQuota ?? 12,
+    typeof emp.leaveQuota === 'number' ? emp.leaveQuota : 12,
     emp.usedLeave ?? 0,
     emp.bankAccount ? JSON.stringify(emp.bankAccount) : null,
     emp.avatar || null,

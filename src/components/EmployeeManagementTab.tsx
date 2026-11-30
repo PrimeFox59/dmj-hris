@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { calculateTenure, resolveEffectiveLeaveQuota } from '../utils/tenure';
 import {
   Users,
   UserPlus,
@@ -216,6 +217,7 @@ export const EmployeeManagementTab: React.FC<EmployeeManagementTabProps> = ({
   const [role, setRole] = useState<UserRole>('Employee');
   const [systemRole, setSystemRole] = useState<SystemRole>('staff');
   const [employmentType, setEmploymentType] = useState<'TETAP' | 'KONTRAK' | 'PROJECT_HIRE'>('TETAP');
+  const [joinDateForm, setJoinDateForm] = useState(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }));
   const [assignedProjectId, setAssignedProjectId] = useState(projects[0]?.id || 'PRJ-FPT-01');
   const [baseSalary, setBaseSalary] = useState(10000000);
   const [fixedAllowance, setFixedAllowance] = useState(2000000);
@@ -327,11 +329,12 @@ export const EmployeeManagementTab: React.FC<EmployeeManagementTabProps> = ({
     setRole('Employee');
     setSystemRole('staff');
     setEmploymentType('TETAP');
+    setJoinDateForm(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }));
     setAssignedProjectId(projects[0]?.id || 'DMJ-ENG-01');
     setBaseSalary(10000000);
     setFixedAllowance(2000000);
     setDailyAllowance(50000);
-    setLeaveQuota(12);
+    setLeaveQuota(0);
     setWorkLocationTypeForm('LOKAL');
     setRosterCycleMonthsInput(3);
     setRosterQuotaInput(9);
@@ -384,11 +387,12 @@ export const EmployeeManagementTab: React.FC<EmployeeManagementTabProps> = ({
     setRole(emp.role);
     setSystemRole(emp.systemRole || getEffectiveSystemRole(emp));
     setEmploymentType(emp.employmentType);
+    setJoinDateForm(emp.joinDate || '');
     setAssignedProjectId(emp.assignedProjectId);
     setBaseSalary(emp.baseSalary);
     setFixedAllowance(emp.fixedAllowance);
     setDailyAllowance(emp.dailyAllowance);
-    setLeaveQuota(emp.leaveQuota);
+    setLeaveQuota(resolveEffectiveLeaveQuota(emp));
     setWorkLocationTypeForm(emp.workLocationType || 'LOKAL');
     setRosterCycleMonthsInput(emp.nonLokalLeaveConfig?.rosterCycleMonths ?? 3);
     setRosterQuotaInput(emp.nonLokalLeaveConfig?.leaveQuotaPerPeriod ?? 9);
@@ -522,12 +526,12 @@ export const EmployeeManagementTab: React.FC<EmployeeManagementTabProps> = ({
       department: finalDepartment,
       position,
       employmentType,
-      joinDate: editingEmployee ? editingEmployee.joinDate : '2026-09-01',
+      joinDate: joinDateForm || (editingEmployee ? editingEmployee.joinDate : new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' })),
       assignedProjectId,
       baseSalary: isFinanceOrSuper ? Number(baseSalary) : (editingEmployee ? editingEmployee.baseSalary : Number(baseSalary)),
       fixedAllowance: isFinanceOrSuper ? Number(fixedAllowance) : (editingEmployee ? editingEmployee.fixedAllowance : Number(fixedAllowance)),
       dailyAllowance: isFinanceOrSuper ? Number(dailyAllowance) : (editingEmployee ? editingEmployee.dailyAllowance : Number(dailyAllowance)),
-      leaveQuota: Number(leaveQuota),
+      leaveQuota: calculateTenure(joinDateForm).isEligibleForAnnualLeave ? Number(leaveQuota) : 0,
       usedLeave: editingEmployee ? editingEmployee.usedLeave : 0,
       maritalStatus: maritalStatusForm,
       dependents: Number(dependentsForm),
@@ -838,7 +842,7 @@ export const EmployeeManagementTab: React.FC<EmployeeManagementTabProps> = ({
       key: 'leaveQuota',
       title: 'Saldo Cuti',
       dataType: 'number',
-      extractor: (e) => e.leaveQuota - e.usedLeave
+      extractor: (e) => Math.max(0, resolveEffectiveLeaveQuota(e) - (e.usedLeave || 0))
     }
   }), []);
 
@@ -1170,7 +1174,9 @@ export const EmployeeManagementTab: React.FC<EmployeeManagementTabProps> = ({
             <tbody className="divide-y divide-slate-100">
               {visibleEmployees.map((emp, idx) => {
                 const assignedProj = projects.find(p => p.id === emp.assignedProjectId);
-                const remainingLeave = emp.leaveQuota - emp.usedLeave;
+                const empTenure = calculateTenure(emp.joinDate);
+                const effectiveQuota = resolveEffectiveLeaveQuota(emp);
+                const remainingLeave = Math.max(0, effectiveQuota - (emp.usedLeave || 0));
                 const effRole = getEffectiveSystemRole(emp);
 
                 return (
@@ -1190,8 +1196,12 @@ export const EmployeeManagementTab: React.FC<EmployeeManagementTabProps> = ({
                         />
                         <div className="min-w-0">
                           <div className="font-bold text-slate-900 leading-tight text-xs sm:text-[13px] truncate">{emp.name}</div>
-                          <div className="text-[10.5px] text-slate-500 font-mono-code mt-0.5">
-                            {emp.employmentType}
+                          <div className="text-[10.5px] text-slate-500 font-mono-code mt-0.5 flex flex-wrap items-center gap-1.5">
+                            <span>{emp.employmentType}</span>
+                            <span>•</span>
+                            <span className={empTenure.isEligibleForAnnualLeave ? 'text-slate-600' : 'text-amber-700 font-semibold'} title={`Tanggal Masuk: ${emp.joinDate || '-'}`}>
+                              Masa Kerja: {empTenure.label}
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -1366,17 +1376,23 @@ export const EmployeeManagementTab: React.FC<EmployeeManagementTabProps> = ({
                           <>
                             <div className="flex items-center gap-1.5">
                               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                remainingLeave > 4 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                                !empTenure.isEligibleForAnnualLeave
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : remainingLeave > 4 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
                               }`}>
                                 Sisa: {remainingLeave} Hari
                               </span>
                               <span className="text-[10px] text-slate-400 font-mono-code">
-                                ({emp.usedLeave}/{emp.leaveQuota} Pakai)
+                                ({emp.usedLeave || 0}/{effectiveQuota} Pakai)
                               </span>
                             </div>
                             <div className="text-[9.5px] text-slate-500 font-mono-code flex items-center gap-1">
-                              <MapPin className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
-                              <span>Lokal: Siklus 12 Bln (12 Hr)</span>
+                              <MapPin className={`w-2.5 h-2.5 shrink-0 ${empTenure.isEligibleForAnnualLeave ? 'text-emerald-600' : 'text-amber-600'}`} />
+                              <span>
+                                {!empTenure.isEligibleForAnnualLeave
+                                  ? 'Belum 1 Thn (Jatah Cuti 0)'
+                                  : 'Lokal: Siklus 12 Bln (12 Hr)'}
+                              </span>
                             </div>
                           </>
                         )}
@@ -1995,6 +2011,49 @@ export const EmployeeManagementTab: React.FC<EmployeeManagementTabProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
+                    <label className="text-[10px] font-bold text-slate-600 uppercase">Tanggal Bergabung (Join Date)</label>
+                    <input
+                      type="date"
+                      value={joinDateForm}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setJoinDateForm(val);
+                        const t = calculateTenure(val);
+                        if (!t.isEligibleForAnnualLeave) {
+                          setLeaveQuota(0);
+                        } else if (leaveQuota === 0) {
+                          setLeaveQuota(12);
+                        }
+                      }}
+                      className="w-full glass-input rounded-xl px-3 py-2 font-mono-code font-bold mt-1 bg-white border border-slate-200"
+                      required
+                    />
+                    <span className={`text-[10px] font-mono-code mt-1 block ${calculateTenure(joinDateForm).isEligibleForAnnualLeave ? 'text-emerald-700' : 'text-amber-700 font-semibold'}`}>
+                      Masa Kerja: {calculateTenure(joinDateForm).label}
+                      {!calculateTenure(joinDateForm).isEligibleForAnnualLeave ? ' — Belum 1 Thn (Cuti 0)' : ''}
+                    </span>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 uppercase">Jatah Cuti Tahunan (Hari)</label>
+                    <input
+                      type="number"
+                      value={calculateTenure(joinDateForm).isEligibleForAnnualLeave ? leaveQuota : 0}
+                      onChange={e => setLeaveQuota(Number(e.target.value))}
+                      disabled={!calculateTenure(joinDateForm).isEligibleForAnnualLeave}
+                      className={`w-full glass-input rounded-xl px-3 py-2 font-mono-code font-bold mt-1 border border-slate-200 ${
+                        !calculateTenure(joinDateForm).isEligibleForAnnualLeave
+                          ? 'bg-slate-100 text-slate-500 cursor-not-allowed'
+                          : 'bg-white'
+                      }`}
+                      min={0}
+                      max={30}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
                     <label className="text-[10px] font-bold text-slate-600 uppercase">Status Domisili</label>
                     <select
                       value={workLocationTypeForm}
@@ -2005,17 +2064,12 @@ export const EmployeeManagementTab: React.FC<EmployeeManagementTabProps> = ({
                       <option value="NON_LOKAL">✈️ Non-Lokal (Roster)</option>
                     </select>
                   </div>
-                  <div>
-                    <label className="text-[10px] font-bold text-slate-600 uppercase">Jatah Cuti Tahunan (Hari)</label>
-                    <input
-                      type="number"
-                      value={leaveQuota}
-                      onChange={e => setLeaveQuota(Number(e.target.value))}
-                      className="w-full glass-input rounded-xl px-3 py-2 font-mono-code font-bold mt-1 bg-white border border-slate-200"
-                      min={0}
-                      max={30}
-                      required
-                    />
+                  <div className="flex items-end">
+                    {!calculateTenure(joinDateForm).isEligibleForAnnualLeave && (
+                      <div className="w-full p-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[10.5px]">
+                        Masa kerja &lt; 1 tahun otomatis memperoleh jatah cuti tahunan <strong>0 Hari</strong>.
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -2843,14 +2897,14 @@ export const EmployeeManagementTab: React.FC<EmployeeManagementTabProps> = ({
 
                     <div className="p-2.5 bg-white rounded-xl border border-emerald-200/90 shadow-2xs">
                       <span className="text-[10px] font-bold text-slate-500 uppercase block">Jatah Cuti Tahunan</span>
-                      <span className="text-sm font-black text-emerald-700 font-mono-code mt-0.5 block">{rosterTargetEmp.leaveQuota || 12} Hari</span>
+                      <span className="text-sm font-black text-emerald-700 font-mono-code mt-0.5 block">{resolveEffectiveLeaveQuota(rosterTargetEmp)} Hari</span>
                       <span className="text-[9px] text-slate-400">Hari Kerja</span>
                     </div>
 
                     <div className="p-2.5 bg-white rounded-xl border border-emerald-200/90 shadow-2xs">
                       <span className="text-[10px] font-bold text-slate-500 uppercase block">Sisa Hak Cuti</span>
                       <span className="text-sm font-black text-emerald-800 font-mono-code mt-0.5 block">
-                        {(rosterTargetEmp.leaveQuota || 12) - (rosterTargetEmp.usedLeave || 0)} Hari
+                        {Math.max(0, resolveEffectiveLeaveQuota(rosterTargetEmp) - (rosterTargetEmp.usedLeave || 0))} Hari
                       </span>
                       <span className="text-[9px] text-slate-500">({rosterTargetEmp.usedLeave || 0} Terpakai)</span>
                     </div>

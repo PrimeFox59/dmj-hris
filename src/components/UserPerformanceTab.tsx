@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { calculateTenure, resolveEffectiveLeaveQuota } from '../utils/tenure';
 import {
   User,
   Banknote,
@@ -402,9 +403,11 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
     });
   }, [projects, activeEmployee]);
 
-  // Leave stats
-  const remainingLeave = Math.max(0, activeEmployee.leaveQuota - activeEmployee.usedLeave);
-  const leavePercentage = Math.round((activeEmployee.usedLeave / activeEmployee.leaveQuota) * 100);
+  // Tenure & Leave stats
+  const tenure = useMemo(() => calculateTenure(activeEmployee.joinDate), [activeEmployee.joinDate]);
+  const effectiveLeaveQuota = resolveEffectiveLeaveQuota(activeEmployee);
+  const remainingLeave = Math.max(0, effectiveLeaveQuota - activeEmployee.usedLeave);
+  const leavePercentage = effectiveLeaveQuota > 0 ? Math.round((activeEmployee.usedLeave / effectiveLeaveQuota) * 100) : 0;
 
   // Attendance rate
   const totalCheckIns = personalAttendances.length;
@@ -534,7 +537,7 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
         </div>
 
         {/* Status Strip */}
-        <div className="mt-6 pt-4 border-t border-slate-800/80 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+        <div className="mt-6 pt-4 border-t border-slate-800/80 grid grid-cols-2 sm:grid-cols-5 gap-4 text-xs">
           <div>
             <span className="text-[10px] font-mono-code text-slate-400 block uppercase">Presensi Hari Ini:</span>
             <span className="font-bold text-white flex items-center gap-1.5 mt-0.5">
@@ -553,10 +556,26 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
           </div>
 
           <div>
-            <span className="text-[10px] font-mono-code text-slate-400 block uppercase">Sisa Kuota Cuti 2026:</span>
-            <span className="font-bold text-emerald-400 font-mono-code text-sm mt-0.5">
-              {remainingLeave} Hari <span className="text-[10px] text-slate-400 font-normal">/ {activeEmployee.leaveQuota} Hari</span>
+            <span className="text-[10px] font-mono-code text-slate-400 block uppercase">Masa Kerja:</span>
+            <span className="font-bold text-white font-mono-code text-sm mt-0.5 block">
+              {tenure.label}
             </span>
+            <span className={`text-[10px] font-mono-code block mt-0.5 ${tenure.isEligibleForAnnualLeave ? 'text-slate-400' : 'text-amber-300 font-semibold'}`}>
+              {activeEmployee.joinDate ? `Masuk: ${activeEmployee.joinDate}` : 'Tanggal Masuk: -'}
+              {!tenure.isEligibleForAnnualLeave ? ' (< 1 Thn)' : ''}
+            </span>
+          </div>
+
+          <div>
+            <span className="text-[10px] font-mono-code text-slate-400 block uppercase">Sisa Kuota Cuti 2026:</span>
+            <span className={`font-bold font-mono-code text-sm mt-0.5 block ${effectiveLeaveQuota === 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
+              {remainingLeave} Hari <span className="text-[10px] text-slate-400 font-normal">/ {effectiveLeaveQuota} Hari</span>
+            </span>
+            {!tenure.isEligibleForAnnualLeave && (
+              <span className="text-[9.5px] text-amber-300/90 block mt-0.5">
+                Belum berhak cuti (&lt; 1 Tahun)
+              </span>
+            )}
           </div>
 
           <div>
@@ -1623,10 +1642,22 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
             </button>
           </div>
 
+          {!tenure.isEligibleForAnnualLeave && (
+            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold block">Masa Kerja Belum Mencapai 1 Tahun ({tenure.label})</span>
+                <span className="text-[11px] text-amber-800">
+                  Berdasarkan tanggal bergabung <span className="font-mono-code font-semibold">{activeEmployee.joinDate || '-'}</span>, karyawan dengan masa kerja di bawah 1 tahun otomatis mendapatkan jatah cuti tahunan <strong>0 Hari</strong>.
+                </span>
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="p-4 rounded-2xl bg-blue-50 border border-blue-200 text-center">
               <span className="text-[10px] font-mono-code font-bold uppercase text-blue-700 block">Total Hak Cuti Tahunan</span>
-              <span className="text-2xl font-black text-blue-900 font-mono-code">{activeEmployee.leaveQuota} Hari</span>
+              <span className="text-2xl font-black text-blue-900 font-mono-code">{effectiveLeaveQuota} Hari</span>
             </div>
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-center">
               <span className="text-[10px] font-mono-code font-bold uppercase text-slate-500 block">Cuti Sudah Digunakan</span>

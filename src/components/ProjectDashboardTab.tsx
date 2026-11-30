@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { resolveEffectiveLeaveQuota } from '../utils/tenure';
 import {
   Building2,
   Users,
@@ -1251,7 +1252,7 @@ export const ProjectDashboardTab: React.FC<ProjectDashboardTabProps> = ({
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
                   <div className="text-[10px] text-slate-400 font-bold uppercase">Sisa Cuti</div>
                   <div className="text-sm font-black text-slate-900">
-                    {(selectedMember.leaveQuota || 12) - (selectedMember.usedLeave || 0)} Hari
+                    {Math.max(0, resolveEffectiveLeaveQuota(selectedMember) - (selectedMember.usedLeave || 0))} Hari
                   </div>
                 </div>
               </div>

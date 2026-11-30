@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { calculateTenure, resolveEffectiveLeaveQuota } from '../utils/tenure';
 import {
   CheckSquare,
   CheckCircle2,
@@ -210,7 +211,8 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
   }, [showNewRequestModal, reviewModalItem, batchModal, detailModalItem, viewingDocument]);
 
   // Perhitungan Hak & Saldo Cuti Karyawan
-  const annualLeaveQuota = typeof currentUser.leaveQuota === 'number' ? currentUser.leaveQuota : 12;
+  const userTenure = calculateTenure(currentUser.joinDate);
+  const annualLeaveQuota = resolveEffectiveLeaveQuota(currentUser);
   const annualLeaveUsed = typeof currentUser.usedLeave === 'number' ? currentUser.usedLeave : 0;
 
   // Hitung cuti tahunan yang masih PENDING milik karyawan ini
@@ -2866,7 +2868,9 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
                         ? 'bg-amber-200/80 text-amber-800 border border-amber-300'
                         : 'bg-emerald-200/80 text-emerald-800 border border-emerald-300'
                     }`}>
-                      {isAnnualZero ? '⚠️ Saldo Habis' : isOverQuota ? `⚠️ Defisit ${unpaidLeaveDays} Hari` : '✓ Kuota Tersedia'}
+                      {!userTenure.isEligibleForAnnualLeave
+                        ? `⚠️ Masa Kerja < 1 Thn (${userTenure.label})`
+                        : isAnnualZero ? '⚠️ Saldo Habis' : isOverQuota ? `⚠️ Defisit ${unpaidLeaveDays} Hari` : '✓ Kuota Tersedia'}
                     </span>
                   </div>
 
