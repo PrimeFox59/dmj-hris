@@ -696,6 +696,12 @@ function resolveCorsOrigin(originHeader) {
 const server = http.createServer(async (req, res) => {
   const url = req.url || '';
   const cleanUrl = url.split('?')[0];
+  const reqHost = String(req.headers['x-forwarded-host'] || req.headers['host'] || '').split(':')[0].trim().toLowerCase();
+  if (reqHost === 'hris.primeprojectx.net' && cleanUrl !== '/api/health') {
+    res.writeHead(301, { Location: `https://dmjhris.primeprojectx.net${url || '/'}` });
+    res.end();
+    return;
+  }
   const method = req.method?.toUpperCase() || 'GET';
   const reqOrigin = req.headers['origin'] || '';
   const corsOrigin = resolveCorsOrigin(reqOrigin);
