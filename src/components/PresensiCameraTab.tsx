@@ -952,7 +952,18 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
   };
 
   // Handler 2 Tombol Presensi Eksklusif: Absen Masuk & Absen Pulang
+  const [isRequireSelfCheckInModalOpen, setIsRequireSelfCheckInModalOpen] = useState(false);
+
+  const hasValidCheckInForCheckOut = useMemo(() => {
+    const todayRec = attendanceHistory.find(a => a.employeeId === currentUser.id && a.date === todayDateStr);
+    return Boolean(todayRec?.checkInTime) || Boolean(openPreviousSession);
+  }, [attendanceHistory, currentUser.id, todayDateStr, openPreviousSession]);
+
   const handleOpenAttendance = (action: 'CHECK_IN' | 'CHECK_OUT') => {
+    if (action === 'CHECK_OUT' && !hasValidCheckInForCheckOut) {
+      setIsRequireSelfCheckInModalOpen(true);
+      return;
+    }
     handleToggleAttendanceAction(action);
     setCapturedPhoto(null);
     setBiometricVerification(null);
@@ -1965,6 +1976,47 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Pop-up Modal: Wajib Ajukan Absen Mandiri Masuk sebelum Absen Pulang */}
+      {isRequireSelfCheckInModalOpen && createPortal(
+        <div className="fixed inset-0 z-[100000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">
+                  Belum Ada Absen Masuk Hari Ini
+                </h3>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  Anda tidak dapat melakukan <strong>Absen Pulang (OUT)</strong> karena sistem belum mencatat <strong>Absen Masuk (IN)</strong> Anda. Silakan ajukan <strong>Absen Mandiri</strong> untuk absen masuk terlebih dahulu.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setIsRequireSelfCheckInModalOpen(false)}
+                className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
+              >
+                Tutup
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsRequireSelfCheckInModalOpen(false);
+                  onNavigateToTab?.('approvals');
+                }}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#FF6B00] to-orange-600 hover:brightness-105 text-white text-xs font-bold transition cursor-pointer shadow-sm"
+              >
+                Ajukan Absen Mandiri (Masuk)
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
       {/* Pop-up Modal: Kontrol & Parameter Presensi Terpadu */}
       {isAttendanceModalOpen && createPortal(
