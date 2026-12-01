@@ -170,6 +170,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           badge: null
         },
         {
+          id: 'payroll',
+          title: 'PAYROLL & PROYEK',
+          desc: 'Audit presensi & cuti payroll karyawan dengan filter per proyek',
+          icon: Banknote,
+          badge: null
+        },
+        {
           id: 'work_calendar',
           title: 'KALENDER KERJA & CUT-OFF',
           desc: 'Kalender kerja 1 tahun, setting libur mingguan & tanggal cut-off presensi',
