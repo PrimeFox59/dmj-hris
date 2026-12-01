@@ -306,7 +306,9 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
 
   // =========================================================================
   // PRIVACY NOMINAL MASKING STATE (Default: HIDE / Sensor)
+  // HR role is restricted from revealing employee salary nominals.
   // =========================================================================
+  const canRevealSalary = currentUser?.systemRole !== 'hr';
   const [showPayrollNominal, setShowPayrollNominal] = useState<boolean>(false);
 
   // =========================================================================
@@ -1144,6 +1146,7 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
           {/* Action Cluster in Header (Button Icons Only, Clean & Tidy) */}
           <div className="flex items-center gap-1.5 shrink-0">
             {/* Privacy Nominal Toggle Button */}
+            {canRevealSalary && (
             <button
               type="button"
               onClick={() => setShowPayrollNominal(prev => !prev)}
@@ -1162,6 +1165,7 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
             >
               {showPayrollNominal ? <EyeOff className="w-4 h-4 text-[#FF6B00]" /> : <Eye className="w-4 h-4 text-slate-500" />}
             </button>
+            )}
 
             {/* Export CSV Button */}
             {canManagePayroll && (
@@ -3207,6 +3211,7 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
                         </button>
                       )}
 
+                      {canRevealSalary && (
                       <button
                         type="button"
                         onClick={() => setShowPayrollNominal(prev => !prev)}
@@ -3222,6 +3227,7 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
                         {showPayrollNominal ? <EyeOff className="w-3.5 h-3.5 text-slate-400" /> : <Eye className="w-3.5 h-3.5 text-[#FF6B00]" />}
                         <span>{showPayrollNominal ? 'Sensor Nilai' : 'Buka Nilai'}</span>
                       </button>
+                      )}
 
                       <button
                         type="button"
@@ -3617,6 +3623,7 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
 
                   {/* Bottom Modal Actions (No-Print) */}
                   <div className="mt-5 flex items-center justify-between gap-3 pt-3 border-t border-slate-100 no-print">
+                    {canRevealSalary ? (
                     <button
                       onClick={() => setShowPayrollNominal(prev => !prev)}
                       className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs"
@@ -3624,6 +3631,7 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
                       {showPayrollNominal ? <EyeOff className="w-3.5 h-3.5 text-slate-400" /> : <Eye className="w-3.5 h-3.5 text-[#FF6B00]" />}
                       <span>{showPayrollNominal ? 'Sensor Nilai' : 'Buka Nilai'}</span>
                     </button>
+                    ) : <div />}
 
                     <div className="flex items-center gap-2">
                       <button
