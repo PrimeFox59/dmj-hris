@@ -960,6 +960,23 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
     return Boolean(todayRec?.checkInTime) || Boolean(openPreviousSession);
   }, [attendanceHistory, currentUser.id, todayDateStr, openPreviousSession]);
 
+  const hasAutoPromptedRef = useRef(false);
+  useEffect(() => {
+    if (hasAutoPromptedRef.current) return;
+    const missingCheckInRec = attendanceHistory.find(
+      a => a.employeeId === currentUser.id && !a.checkInTime && Boolean(a.checkOutTime)
+    );
+    if (missingCheckInRec) {
+      hasAutoPromptedRef.current = true;
+      setIsRequireSelfCheckInModalOpen(true);
+      return;
+    }
+    if (openPreviousSession) {
+      hasAutoPromptedRef.current = true;
+      setIsRequirePreviousCheckOutModalOpen(true);
+    }
+  }, [attendanceHistory, currentUser.id, openPreviousSession]);
+
   const handleOpenAttendance = (action: 'CHECK_IN' | 'CHECK_OUT') => {
     if (action === 'CHECK_IN' && openPreviousSession) {
       setIsRequirePreviousCheckOutModalOpen(true);
