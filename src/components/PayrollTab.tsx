@@ -803,6 +803,7 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
   // MODAL TRIGGER HANDLERS
   // =========================================================================
   const handleOpenSalaryModal = (emp: Employee) => {
+    if (!canRevealSalary) return;
     setEditingSalaryEmp(emp);
     setSalaryFormBase(emp.baseSalary || 0);
     setSalaryFormFixed(emp.fixedAllowance || 0);
@@ -2008,7 +2009,7 @@ export const PayrollTab: React.FC<PayrollTabProps> = ({
                             )}
 
                             {/* Atur Gaji Karyawan */}
-                            {canManagePayroll && emp && (
+                            {canManagePayroll && canRevealSalary && emp && (
                               <button
                                 type="button"
                                 onClick={() => handleOpenSalaryModal(emp)}
