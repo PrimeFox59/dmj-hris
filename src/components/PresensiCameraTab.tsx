@@ -953,6 +953,7 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
 
   // Handler 2 Tombol Presensi Eksklusif: Absen Masuk & Absen Pulang
   const [isRequireSelfCheckInModalOpen, setIsRequireSelfCheckInModalOpen] = useState(false);
+  const [isRequirePreviousCheckOutModalOpen, setIsRequirePreviousCheckOutModalOpen] = useState(false);
 
   const hasValidCheckInForCheckOut = useMemo(() => {
     const todayRec = attendanceHistory.find(a => a.employeeId === currentUser.id && a.date === todayDateStr);
@@ -960,6 +961,10 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
   }, [attendanceHistory, currentUser.id, todayDateStr, openPreviousSession]);
 
   const handleOpenAttendance = (action: 'CHECK_IN' | 'CHECK_OUT') => {
+    if (action === 'CHECK_IN' && openPreviousSession) {
+      setIsRequirePreviousCheckOutModalOpen(true);
+      return;
+    }
     if (action === 'CHECK_OUT' && !hasValidCheckInForCheckOut) {
       setIsRequireSelfCheckInModalOpen(true);
       return;
@@ -1976,6 +1981,57 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Pop-up Modal: Wajib Selesaikan Absen Pulang Sesi Sebelumnya sebelum Absen Masuk */}
+      {isRequirePreviousCheckOutModalOpen && openPreviousSession && createPortal(
+        <div className="fixed inset-0 z-[100000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">
+                  Sesi Sebelumnya Belum Absen Pulang
+                </h3>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  Anda tercatat sudah <strong>Absen Masuk</strong> pada <strong>{openPreviousSession.date}</strong> pukul <strong>{openPreviousSession.checkInTime} WIB</strong>, namun belum melakukan <strong>Absen Pulang (OUT)</strong>. Silakan selesaikan absen pulang hari sebelumnya terlebih dahulu.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setIsRequirePreviousCheckOutModalOpen(false)}
+                className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
+              >
+                Tutup
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsRequirePreviousCheckOutModalOpen(false);
+                  onNavigateToTab?.('approvals');
+                }}
+                className="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold transition cursor-pointer"
+              >
+                Ajukan Absen Mandiri
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsRequirePreviousCheckOutModalOpen(false);
+                  handleOpenAttendance('CHECK_OUT');
+                }}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#FF6B00] to-orange-600 hover:brightness-105 text-white text-xs font-bold transition cursor-pointer shadow-sm"
+              >
+                Absen Pulang Sekarang
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
       {/* Pop-up Modal: Wajib Ajukan Absen Mandiri Masuk sebelum Absen Pulang */}
       {isRequireSelfCheckInModalOpen && createPortal(
