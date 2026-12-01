@@ -114,7 +114,7 @@ interface PresensiCameraTabProps {
   salaryRules: SalaryRuleConfig;
   attendanceHistory: AttendanceRecord[];
   onSubmitAttendance: (record: AttendanceRecord) => Promise<any> | any;
-  onNavigateToTab?: (tabId: string) => void;
+  onNavigateToTab?: (tabId: string, projectIdFilter?: string) => void;
   realDetectedIp?: string;
   realDetectedIsp?: string;
   realDetectedCity?: string;
@@ -2028,7 +2028,7 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
                 type="button"
                 onClick={() => {
                   setIsRequirePreviousCheckOutModalOpen(false);
-                  onNavigateToTab?.('approvals');
+                  onNavigateToTab?.('approvals', `new-correction:${openPreviousSession.date}:CHECK_OUT`);
                 }}
                 className="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold transition cursor-pointer"
               >
@@ -2079,7 +2079,10 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
                 type="button"
                 onClick={() => {
                   setIsRequireSelfCheckInModalOpen(false);
-                  onNavigateToTab?.('approvals');
+                  const missingCheckInDate = attendanceHistory.find(
+                    a => a.employeeId === currentUser.id && !a.checkInTime && Boolean(a.checkOutTime)
+                  )?.date || todayDateStr;
+                  onNavigateToTab?.('approvals', `new-correction:${missingCheckInDate}:CHECK_IN`);
                 }}
                 className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#FF6B00] to-orange-600 hover:brightness-105 text-white text-xs font-bold transition cursor-pointer shadow-sm"
               >
