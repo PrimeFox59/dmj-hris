@@ -5772,6 +5772,10 @@ export function getAttendancesForExport(filters = {}) {
   let query = 'SELECT id, employeeId, employeeName, employeeNik, department, date, checkInTime, checkOutTime, mode, status, approvalStatus, isLate, lateMinutes, lateReason, data_json FROM attendances WHERE 1=1';
   const params = [];
 
+  if (!filters.includeUnapproved) {
+    query += " AND (approvalStatus IS NULL OR approvalStatus = '' OR UPPER(approvalStatus) = 'APPROVED')";
+  }
+
   if (filters.startDate) {
     query += ' AND date >= ?';
     params.push(filters.startDate);
