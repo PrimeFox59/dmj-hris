@@ -39,7 +39,7 @@ async function getEmployeeDescriptors(emp: Employee): Promise<Array<{ pose: stri
   if (cached && cached.length > 0) return cached;
 
   const results: Array<{ pose: string; descriptor: Float32Array }> = [];
-  const bio = emp.biometricFace as any;
+  const bio = (emp as any).biometric || (emp as any).biometricFace;
 
   // Prefer enrolled 4-pose images (front, right, left, smile)
   const poses: Array<{ key: string; src?: string }> = [];
@@ -102,7 +102,7 @@ export async function matchFaceFromVideoLocal(
   }
 
   const enrolled = employees.filter(
-    e => (e.biometricFace?.enrolled || e.biometricFace?.poses) && e.status !== 'RESIGNED'
+    e => ((e as any).hasBiometric || e.biometric?.isEnrolled || (e as any).biometricFace?.enrolled || (e as any).biometric?.poses) && e.status !== 'INACTIVE'
   );
 
   let bestEmp: Employee | undefined;

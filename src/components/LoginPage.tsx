@@ -69,6 +69,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenKios
   const [cameraActive, setCameraActive] = useState<boolean>(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [enrolledCount, setEnrolledCount] = useState<number>(0);
+  const [biometricEmployees, setBiometricEmployees] = useState<any[]>([]);
   const [isIndexingGallery, setIsIndexingGallery] = useState<boolean>(false);
   const [detectedCandidate, setDetectedCandidate] = useState<any | null>(null);
   const [recognitionProgress, setRecognitionProgress] = useState<number>(0);
@@ -161,7 +162,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenKios
         fetch('/api/public-kiosk/employees')
           .then(r => r.json())
           .then(data => {
-            const count = (data.employees || []).filter((e: any) => e.hasBiometric || e.biometric?.isEnrolled).length;
+            const list = data.employees || [];
+            setBiometricEmployees(list);
+            const count = list.filter((e: any) => e.hasBiometric || e.biometric?.isEnrolled).length;
             setEnrolledCount(count);
           })
           .catch(() => {})
@@ -243,7 +246,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenKios
       isEvaluating = true;
 
       try {
-        const localRes = await matchFaceFromVideoLocal(faceVideoRef.current, employees);
+        const localRes = await matchFaceFromVideoLocal(faceVideoRef.current, biometricEmployees);
 
         if (localRes.status === 'NO_FACE') {
           setFaceFeedback('Posisikan Wajah di Depan Kamera');
@@ -320,7 +323,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenKios
     }, 450);
 
     return () => clearInterval(interval);
-  }, [loginMode, cameraActive, isFaceAuthenticating, pendingLogin, employees]);
+  }, [loginMode, cameraActive, isFaceAuthenticating, pendingLogin, biometricEmployees]);
 
   // Execute Biometric Login on Server
   const executeBiometricLogin = async (emp: any, matchScore: number, matchedPose: any, proofToken?: string | null) => {
