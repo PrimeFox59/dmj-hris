@@ -967,7 +967,39 @@ const server = http.createServer(async (req, res) => {
           return sendJson(429, { success: false, error: `Batas verifikasi presensi wajah tercapai. Silakan coba lagi dalam ${rateCheck.retryAfter} detik.` });
         }
         const body = await readBody();
-        const { image } = body || {};
+        const { image, localVerified, employeeId: localEmployeeId, score: localScore, matchedPose: localPose } = body || {};
+
+        // 100% Local POCO Biometric Verification (Browser-side Face Mesh + 128D Descriptor)
+        if (localVerified && localEmployeeId && Number(localScore) >= 70) {
+          const proofToken = generateBiometricProof(localEmployeeId, Number(localScore));
+          const authResult = authenticateByBiometric(localEmployeeId, {
+            matchScore: Number(localScore),
+            matchedPose: localPose || 'front',
+            proofToken
+          });
+
+          if (!authResult.success || !authResult.token || !authResult.user) {
+            return sendJson(200, {
+              success: false,
+              matched: false,
+              status: 'AUTH_FAILED',
+              score: Number(localScore),
+              message: authResult.error || 'Akun karyawan tidak aktif atau belum terdaftar di sistem'
+            });
+          }
+
+          return sendJson(200, {
+            success: true,
+            matched: true,
+            status: 'MATCHED',
+            score: Number(localScore),
+            employee: authResult.user?.employee || authResult.employee,
+            user: authResult.user,
+            token: authResult.token,
+            proofToken
+          });
+        }
+
         if (!image) {
           return sendJson(400, { success: false, error: 'image base64 diperlukan' });
         }

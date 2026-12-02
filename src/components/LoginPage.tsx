@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { AuthUser } from '../types';
 import { api } from '../services/api';
+import { matchFaceFromVideoLocal } from '../utils/localFaceEngine';
 // Lightweight Biometric Verification via Server SFace Engine
 
 interface LoginPageProps {
@@ -242,43 +243,32 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenKios
       isEvaluating = true;
 
       try {
-        if (!ctx || !faceVideoRef.current) return;
-        ctx.drawImage(faceVideoRef.current, 0, 0, 320, 240);
-        const imageB64 = canvas.toDataURL('image/jpeg', 0.65);
+        const localRes = await matchFaceFromVideoLocal(faceVideoRef.current, employees);
 
-        const resp = await fetch('/api/auth/biometric-verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ image: imageB64 })
-        }).then(r => r.json()).catch(() => null);
-
-        if (!resp) {
-          setFaceFeedback('Menghubungi AI Face Engine...');
-          return;
-        }
-
-        if (resp.status === 'NO_FACE') {
+        if (localRes.status === 'NO_FACE') {
           setFaceFeedback('Posisikan Wajah di Depan Kamera');
           setRecognitionProgress(prev => Math.max(0, prev - 25));
           setDetectedCandidate(null);
           return;
         }
 
-        if (resp.status === 'OCCLUDED') {
-          setFaceFeedback(resp.message || '⚠️ Wajah terhalang! Perlihatkan seluruh wajah.');
-          setRecognitionProgress(0);
-          setDetectedCandidate(null);
-          return;
-        }
+        if (localRes.matched && localRes.employee && localRes.score >= 70) {
+          const resp = await fetch('/api/auth/biometric-verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              localVerified: true,
+              employeeId: localRes.employee.id,
+              score: localRes.score,
+              matchedPose: localRes.matchedPose || 'front'
+            })
+          }).then(r => r.json()).catch(() => null);
 
-        if (resp.status === 'AMBIGUOUS') {
-          setFaceFeedback(resp.message || '⚠️ Kemiripan wajah ambigu! Harap login via ID Akun / Email.');
-          setRecognitionProgress(0);
-          setDetectedCandidate(null);
-          return;
-        }
+          if (!resp || !resp.matched || !resp.employee) {
+            setFaceFeedback(resp?.message || 'Gagal memverifikasi sesi biometrik...');
+            return;
+          }
 
-        if (resp.matched && resp.employee && resp.score >= 70) {
           const emp = resp.employee;
           const match = {
             matchedItem: {
@@ -288,12 +278,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenKios
               employeeNik: emp.nik,
             },
             score: resp.score,
-            matchedPose: 'front'
+            matchedPose: localRes.matchedPose || 'front'
           };
           setDetectedCandidate(match);
           setFaceFeedback(`Wajah Terverifikasi: ${emp.name} (${resp.score}%)`);
           setRecognitionProgress(prev => {
-            const next = prev + 50; // Mengunci dalam ~500ms
+            const next = prev + 50; // Mengunci dalam ~900ms
             if (next >= 100) {
               isFaceAuthenticatingRef.current = true;
               setIsFaceAuthenticating(true);
@@ -301,7 +291,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenKios
               setPendingLogin({
                 employee: emp,
                 score: resp.score,
-                matchedPose: 'front',
+                matchedPose: localRes.matchedPose || 'front',
                 countdown: 4,
                 verifiedToken: resp.token,
                 verifiedUser: resp.user,
@@ -315,7 +305,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenKios
             return next;
           });
         } else {
-          setFaceFeedback(resp.score > 35 ? `Mencocokkan biometrik (${resp.score}%)...` : 'Posisikan Wajah di Depan Kamera');
+          setFaceFeedback(localRes.score > 35 ? `Mencocokkan biometrik (${localRes.score}%)...` : 'Posisikan Wajah di Depan Kamera');
           setRecognitionProgress(prev => {
             const next = Math.max(0, prev - 20);
             if (next === 0) setDetectedCandidate(null);
@@ -327,10 +317,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenKios
       } finally {
         isEvaluating = false;
       }
-    }, 250);
+    }, 450);
 
     return () => clearInterval(interval);
-  }, [loginMode, cameraActive, isFaceAuthenticating, pendingLogin]);
+  }, [loginMode, cameraActive, isFaceAuthenticating, pendingLogin, employees]);
 
   // Execute Biometric Login on Server
   const executeBiometricLogin = async (emp: any, matchScore: number, matchedPose: any, proofToken?: string | null) => {
