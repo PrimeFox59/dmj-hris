@@ -480,15 +480,26 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
       // Estimate absent days (working days where employee didn't attend and had no approved leave)
       let leaveDaysCount = 0;
       const leaveDaysSet = new Set<string>();
+      const sickDaysSet = new Set<string>();
+      const cutiDaysSet = new Set<string>();
+      const permitDaysSet = new Set<string>();
       empLeaves.forEach(lv => {
+        const isSick = lv.leaveType === 'CUTI_SAKIT' || (lv.type === 'PERMIT' && (lv.title || '').toLowerCase().includes('sakit'));
+        const isCuti = lv.type === 'LEAVE' && !isSick;
         dateRangeDays.forEach(d => {
           const lEnd = lv.endDate || lv.startDate;
           if (d >= lv.startDate && d <= lEnd) {
             leaveDaysSet.add(d);
+            if (isSick) sickDaysSet.add(d);
+            else if (isCuti) cutiDaysSet.add(d);
+            else permitDaysSet.add(d);
           }
         });
       });
       leaveDaysCount = leaveDaysSet.size;
+      const sickDaysCount = sickDaysSet.size;
+      const cutiDaysCount = cutiDaysSet.size;
+      const permitDaysCount = permitDaysSet.size;
 
       const absentDays = Math.max(0, totalWorkingDays - attendedDays - leaveDaysCount);
 
@@ -508,6 +519,9 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
         totalLateMinutes,
         absentDays,
         leaveDaysCount,
+        sickDaysCount,
+        cutiDaysCount,
+        permitDaysCount,
         outOfGeofenceCount,
         biometricMismatchCount,
         avgBiometric,
@@ -555,6 +569,9 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
         totalLateIncidents: 0,
         totalLateMinutes: 0,
         totalAbsentDays: 0,
+        totalSickDays: 0,
+        totalCutiDays: 0,
+        totalPermitDays: 0,
         totalGeofenceViolations: 0,
         totalBiometricAlerts: 0
       };
@@ -565,6 +582,9 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
     let lateIncidents = 0;
     let lateMins = 0;
     let absentDays = 0;
+    let sickDays = 0;
+    let cutiDays = 0;
+    let permitDays = 0;
     let geofenceViolations = 0;
     let biometricAlerts = 0;
 
@@ -574,6 +594,9 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
       lateIncidents += item.lateCount;
       lateMins += item.totalLateMinutes;
       absentDays += item.absentDays;
+      sickDays += item.sickDaysCount;
+      cutiDays += item.cutiDaysCount;
+      permitDays += item.permitDaysCount;
       geofenceViolations += item.outOfGeofenceCount;
       biometricAlerts += item.biometricMismatchCount;
     });
@@ -584,6 +607,9 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
       totalLateIncidents: lateIncidents,
       totalLateMinutes: lateMins,
       totalAbsentDays: absentDays,
+      totalSickDays: sickDays,
+      totalCutiDays: cutiDays,
+      totalPermitDays: permitDays,
       totalGeofenceViolations: geofenceViolations,
       totalBiometricAlerts: biometricAlerts
     };
@@ -1073,6 +1099,20 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
             <p className="text-[10px] text-rose-700 font-semibold mt-1">
               Tanpa tiket cuti/izin resmi
             </p>
+            <div className="mt-2.5 pt-2 border-t border-slate-100 grid grid-cols-3 gap-1.5 text-center">
+              <div className="bg-amber-50/80 border border-amber-200/60 rounded-lg px-1.5 py-1">
+                <div className="text-[9px] font-bold text-amber-700 uppercase">Sakit</div>
+                <div className="text-xs font-black text-amber-800 font-mono-code">{summaryMetrics.totalSickDays}</div>
+              </div>
+              <div className="bg-sky-50/80 border border-sky-200/60 rounded-lg px-1.5 py-1">
+                <div className="text-[9px] font-bold text-sky-700 uppercase">Izin</div>
+                <div className="text-xs font-black text-sky-800 font-mono-code">{summaryMetrics.totalPermitDays}</div>
+              </div>
+              <div className="bg-emerald-50/80 border border-emerald-200/60 rounded-lg px-1.5 py-1">
+                <div className="text-[9px] font-bold text-emerald-700 uppercase">Cuti</div>
+                <div className="text-xs font-black text-emerald-800 font-mono-code">{summaryMetrics.totalCutiDays}</div>
+              </div>
+            </div>
           </div>
         </div>
 
