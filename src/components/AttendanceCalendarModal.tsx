@@ -48,6 +48,7 @@ export interface AttendanceCalendarModalProps {
   salaryRules: SalaryRuleConfig;
   annualWorkCalendar?: AnnualWorkCalendarConfig | null;
   onNavigateToTab?: (tabId: string, subView?: string) => void;
+  initialDate?: string;
 }
 
 export type DayAttendanceStatus =
@@ -96,6 +97,14 @@ const MONTH_NAMES_ID = [
 
 const DAY_NAMES_HEADER = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
 
+const parseValidYMD = (value?: string): { year: number; month: number; dateStr: string } | null => {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [year, monthOneBased, day] = value.split('-').map(Number);
+  const dt = new Date(year, monthOneBased - 1, day);
+  if (dt.getFullYear() !== year || dt.getMonth() !== monthOneBased - 1 || dt.getDate() !== day) return null;
+  return { year, month: monthOneBased - 1, dateStr: value };
+};
+
 export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = ({
   isOpen,
   onClose,
@@ -105,17 +114,28 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
   projects,
   salaryRules,
   annualWorkCalendar: propCalendar,
-  onNavigateToTab
+  onNavigateToTab,
+  initialDate
 }) => {
   const now = new Date();
   const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const parsedInitial = parseValidYMD(initialDate);
 
-  const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
-  const [selectedMonth, setSelectedMonth] = useState<number>(now.getMonth()); // 0-indexed
+  const [selectedYear, setSelectedYear] = useState<number>(parsedInitial ? parsedInitial.year : now.getFullYear());
+  const [selectedMonth, setSelectedMonth] = useState<number>(parsedInitial ? parsedInitial.month : now.getMonth()); // 0-indexed
   const [activeWorkCalendar, setActiveWorkCalendar] = useState<AnnualWorkCalendarConfig | null>(propCalendar || null);
-  const [selectedDateStr, setSelectedDateStr] = useState<string | null>(todayStr);
+  const [selectedDateStr, setSelectedDateStr] = useState<string | null>(parsedInitial ? parsedInitial.dateStr : todayStr);
   const [viewMode, setViewMode] = useState<'GRID' | 'LIST'>('GRID');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'HADIR' | 'ANOMALI' | 'ALPA' | 'LEAVE' | 'OFF'>('ALL');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const parsed = parseValidYMD(initialDate);
+    if (!parsed) return;
+    setSelectedYear(parsed.year);
+    setSelectedMonth(parsed.month);
+    setSelectedDateStr(parsed.dateStr);
+  }, [isOpen, initialDate, employee.id]);
 
   // Fetch HR Annual Work Calendar from backend if not passed in props
   useEffect(() => {

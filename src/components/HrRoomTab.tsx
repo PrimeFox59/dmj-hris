@@ -195,8 +195,8 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
 
   // Selected Employee for Detail Modal
   const [inspectedEmployee, setInspectedEmployee] = useState<Employee | null>(null);
-  // Selected Employee for Attendance Calendar Modal
-  const [calendarEmployee, setCalendarEmployee] = useState<Employee | null>(null);
+  // Selected Employee & Date for Attendance Calendar Modal
+  const [calendarTarget, setCalendarTarget] = useState<{ employee: Employee; date?: string } | null>(null);
 
   // Photo Inspector Modal State
   const [selectedPhotoItem, setSelectedPhotoItem] = useState<AttendanceRecord | null>(null);
@@ -1662,7 +1662,7 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            if (emp) setCalendarEmployee(emp);
+                            if (emp) setCalendarTarget({ employee: emp, date: item.date });
                           }}
                           className="text-left group cursor-pointer focus:outline-none flex items-center gap-1.5 w-full min-w-0"
                           title={`Lihat kalender presensi: ${item.employeeName} (${loginId})`}
@@ -1708,7 +1708,7 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              if (emp) setCalendarEmployee(emp);
+                              if (emp) setCalendarTarget({ employee: emp, date: item.date });
                             }}
                             className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border font-mono-code hr-text-auto-sm font-bold transition-all shadow-2xs ${approvalStyle.pill} ${emp ? 'cursor-pointer' : 'cursor-default'}`}
                             title={approvalTooltip}
@@ -2321,11 +2321,12 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
       )}
 
       {/* Interactive Attendance & Work Calendar Modal for Selected Employee */}
-      {calendarEmployee && typeof document !== 'undefined' && createPortal(
+      {calendarTarget && typeof document !== 'undefined' && createPortal(
         <AttendanceCalendarModal
           isOpen={true}
-          onClose={() => setCalendarEmployee(null)}
-          employee={calendarEmployee}
+          onClose={() => setCalendarTarget(null)}
+          employee={calendarTarget.employee}
+          initialDate={calendarTarget.date}
           attendances={attendances}
           approvals={approvals}
           projects={projects}
