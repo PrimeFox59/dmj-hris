@@ -988,6 +988,83 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                     )}
                   </div>
 
+                  {/* Detail Cuti / Izin & Lampiran */}
+                  {selectedDayItem.approvedLeave && (() => {
+                    const leave = selectedDayItem.approvedLeave;
+                    const attachmentSrc = leave.proofAttachment || (leave as any).attachmentUrl;
+                    const isImageAttachment = typeof attachmentSrc === 'string' && (
+                      attachmentSrc.startsWith('data:image/') ||
+                      /\.(png|jpe?g|webp|gif)(\?.*)?$/i.test(attachmentSrc)
+                    );
+                    return (
+                      <div className="p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60 space-y-2 text-xs">
+                        <div className="flex items-center justify-between text-blue-700 dark:text-blue-300 text-[10px] font-mono-code uppercase font-bold">
+                          <span>Catatan & Lampiran Cuti / Izin</span>
+                          {leave.leaveType && (
+                            <span className="px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/60 text-blue-800 dark:text-blue-200">
+                              {leave.leaveType.replace(/_/g, ' ')}
+                            </span>
+                          )}
+                        </div>
+                        {leave.title && (
+                          <p className="font-bold text-slate-900 dark:text-white leading-snug">
+                            {leave.title}
+                          </p>
+                        )}
+                        {leave.description ? (
+                          <p className="text-slate-700 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
+                            {leave.description}
+                          </p>
+                        ) : (
+                          <p className="text-slate-400 italic">Tidak ada catatan pengajuan.</p>
+                        )}
+                        {leave.reviewNote && (
+                          <div className="pt-1.5 border-t border-blue-200/60 dark:border-blue-800/50 text-[11px] text-slate-600 dark:text-slate-300">
+                            <span className="font-semibold text-blue-700 dark:text-blue-300">Catatan HR: </span>
+                            {leave.reviewNote}
+                          </div>
+                        )}
+                        {(attachmentSrc || leave.hasAttachment || leave.hasDoctorNote) && (
+                          <div className="pt-1.5 border-t border-blue-200/60 dark:border-blue-800/50 space-y-1.5">
+                            {attachmentSrc ? (
+                              <>
+                                {isImageAttachment && (
+                                  <a
+                                    href={attachmentSrc}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="block rounded-lg overflow-hidden border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900"
+                                  >
+                                    <img
+                                      src={attachmentSrc}
+                                      alt={leave.attachmentName || 'Lampiran Cuti'}
+                                      className="w-full max-h-40 object-contain"
+                                    />
+                                  </a>
+                                )}
+                                <a
+                                  href={attachmentSrc}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  download={leave.attachmentName || 'lampiran-cuti'}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/40 font-semibold text-[11px] transition-colors max-w-full"
+                                >
+                                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="truncate">{leave.attachmentName || 'Lihat / Unduh Lampiran'}</span>
+                                </a>
+                              </>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 text-[11px] text-blue-700 dark:text-blue-300 font-medium">
+                                <FileText className="w-3.5 h-3.5 shrink-0" />
+                                <span>{leave.hasDoctorNote ? 'Disertai Surat Keterangan Dokter' : 'Lampiran tersimpan'}</span>
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                   {/* Absen Masuk Breakdown */}
                   <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 space-y-1 text-xs">
                     <div className="flex items-center justify-between text-slate-500 text-[10px] font-mono-code uppercase font-bold">
