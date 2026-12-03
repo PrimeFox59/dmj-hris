@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { calculateTenure, resolveEffectiveLeaveQuota } from '../utils/tenure';
 import {
@@ -29,7 +29,8 @@ import {
   CreditCard,
   Briefcase,
   Lock,
-  Unlock
+  Unlock,
+  Search
 } from 'lucide-react';
 import {
   Employee,
@@ -119,6 +120,31 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
 
   // Selected employee state when reviewing team members
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>(currentUser.id);
+  const [isEmployeeDropdownOpen, setIsEmployeeDropdownOpen] = useState(false);
+  const [employeeSearchQuery, setEmployeeSearchQuery] = useState('');
+  const employeeDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (employeeDropdownRef.current && !employeeDropdownRef.current.contains(event.target as Node)) {
+        setIsEmployeeDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const filteredEmployees = useMemo(() => {
+    const q = employeeSearchQuery.trim().toLowerCase();
+    if (!q) return employees;
+    return employees.filter(emp =>
+      emp.name.toLowerCase().includes(q) ||
+      (emp.position || '').toLowerCase().includes(q) ||
+      (emp.loginId || '').toLowerCase().includes(q) ||
+      (emp.nik || '').toLowerCase().includes(q) ||
+      emp.id.toLowerCase().includes(q)
+    );
+  }, [employees, employeeSearchQuery]);
 
   // If staff, always lock selectedEmployeeId strictly to currentUser.id
   useEffect(() => {
@@ -427,12 +453,14 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
     <div className="space-y-6 motion-fade-in-up">
       
       {/* 1. Header Profile Banner for Active Employee */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 p-6 sm:p-8 text-white shadow-2xl border border-slate-800">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-br from-[#FF6B00]/20 to-[#00E2B0]/15 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20"></div>
+      <div className="relative rounded-3xl bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 p-6 sm:p-8 text-white shadow-2xl border border-slate-800">
+        <div className="absolute inset-0 overflow-hidden rounded-3xl pointer-events-none">
+          <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-br from-[#FF6B00]/20 to-[#00E2B0]/15 rounded-full blur-3xl -mr-20 -mt-20"></div>
+        </div>
 
         {/* Personnel Selector Bar when reviewing team/project members (Hidden for Staff) */}
         {!isStaff && employees.length > 1 && (
-          <div className="relative z-20 mb-6 pb-4 border-b border-slate-800/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="relative z-30 mb-6 pb-4 border-b border-slate-800/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
               <span className="text-xs font-bold text-slate-300">
@@ -441,21 +469,98 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
             </div>
 
             <div className="flex items-center gap-2 w-full sm:w-auto">
-              <select
-                value={selectedEmployeeId}
-                onChange={(e) => setSelectedEmployeeId(e.target.value)}
-                className="w-full sm:w-80 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-white focus:outline-none focus:border-[#FF6B00] shadow-sm cursor-pointer"
-              >
-                {employees.map(emp => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.name} - {emp.position} ({emp.loginId || emp.id})
-                  </option>
-                ))}
-              </select>
+              <div ref={employeeDropdownRef} className="relative w-full sm:w-96">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEmployeeDropdownOpen(prev => !prev);
+                    setEmployeeSearchQuery('');
+                  }}
+                  className="w-full px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-[#FF6B00]/70 text-xs font-bold text-white focus:outline-none focus:border-[#FF6B00] shadow-sm cursor-pointer flex items-center justify-between gap-2 text-left"
+                >
+                  <span className="truncate">
+                    {activeEmployee.name} - {activeEmployee.position} ({activeEmployee.loginId || activeEmployee.id})
+                  </span>
+                  <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${isEmployeeDropdownOpen ? 'rotate-180 text-[#FF6B00]' : ''}`} />
+                </button>
+
+                {isEmployeeDropdownOpen && (
+                  <div className="absolute left-0 right-0 mt-1.5 rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl z-50 overflow-hidden">
+                    <div className="p-2 border-b border-slate-800 flex items-center gap-2 bg-slate-950/60">
+                      <Search className="w-4 h-4 text-slate-400 shrink-0 ml-1" />
+                      <input
+                        type="text"
+                        autoFocus
+                        value={employeeSearchQuery}
+                        onChange={(e) => setEmployeeSearchQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            setIsEmployeeDropdownOpen(false);
+                          } else if (e.key === 'Enter' && filteredEmployees.length > 0) {
+                            e.preventDefault();
+                            setSelectedEmployeeId(filteredEmployees[0].id);
+                            setIsEmployeeDropdownOpen(false);
+                            setEmployeeSearchQuery('');
+                          }
+                        }}
+                        placeholder="Ketik nama, jabatan, atau ID (cth: d085)..."
+                        className="w-full bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none py-1"
+                      />
+                      {employeeSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setEmployeeSearchQuery('')}
+                          className="p-1 text-slate-400 hover:text-white cursor-pointer"
+                          title="Hapus pencarian"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="max-h-72 overflow-y-auto divide-y divide-slate-800/60">
+                      {filteredEmployees.length > 0 ? (
+                        filteredEmployees.map(emp => {
+                          const isSelected = emp.id === selectedEmployeeId;
+                          return (
+                            <button
+                              key={emp.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedEmployeeId(emp.id);
+                                setIsEmployeeDropdownOpen(false);
+                                setEmployeeSearchQuery('');
+                              }}
+                              className={`w-full px-3.5 py-2.5 text-left text-xs transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#FF6B00]/20 text-white font-bold'
+                                  : 'text-slate-200 hover:bg-slate-800/80'
+                              }`}
+                            >
+                              <span className="truncate">
+                                {emp.name} - <span className="text-slate-400 font-medium">{emp.position}</span> ({emp.loginId || emp.id})
+                              </span>
+                              {isSelected && <CheckCircle2 className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />}
+                            </button>
+                          );
+                        })
+                      ) : (
+                        <div className="px-4 py-6 text-center text-xs text-slate-400">
+                          Tidak ada personel yang cocok dengan "{employeeSearchQuery}"
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
 
               {selectedEmployeeId !== currentUser.id && (
                 <button
-                  onClick={() => setSelectedEmployeeId(currentUser.id)}
+                  onClick={() => {
+                    setSelectedEmployeeId(currentUser.id);
+                    setIsEmployeeDropdownOpen(false);
+                    setEmployeeSearchQuery('');
+                  }}
                   className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs text-slate-200 hover:text-white font-bold transition-all whitespace-nowrap cursor-pointer shadow-2xs"
                   title="Kembali ke profil saya sendiri"
                 >
