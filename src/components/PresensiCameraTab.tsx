@@ -990,6 +990,11 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
     setCapturedPhoto(null);
     setBiometricVerification(null);
     setIsAttendanceModalOpen(true);
+    // Trigger camera & GPS refresh directly inside user gesture for iOS/Android PWA reliability
+    startCamera();
+    if (!isGpsLocked) {
+      fetchDeviceGps(false);
+    }
   };
 
   const startCamera = async (customFacing?: 'user' | 'environment') => {
@@ -1719,17 +1724,19 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
       } else {
         setEarlyReturnNotice(null);
       }
-    } catch (_) {
-      setEarlyReturnNotice(null);
-    }
-    playSuccessChime();
-    setSubmittedRecord(newRecord);
-    setIsSuccessModalOpen(true);
-    setIsAttendanceModalOpen(false);
-    setSuccessToast(`Presensi ${isCheckIn ? 'Masuk' : 'Pulang'} berhasil dicatat! Status: ${newRecord.status}`);
+      playSuccessChime();
+      setSubmittedRecord(newRecord);
+      setIsSuccessModalOpen(true);
+      setIsAttendanceModalOpen(false);
+      setSuccessToast(`Presensi ${isCheckIn ? 'Masuk' : 'Pulang'} berhasil dicatat! Status: ${newRecord.status}`);
       setTimeout(() => setSuccessToast(null), 4000);
 
       stopCamera();
+    } catch (submitErr: any) {
+      setEarlyReturnNotice(null);
+      playDeniedChime();
+      alert(`Gagal menyimpan presensi ke server:\n${submitErr?.message || 'Koneksi terputus atau server tidak merespons.'}\n\nSilakan periksa koneksi internet Anda dan tekan tombol Kirim Presensi lagi.`);
+    }
     } finally {
       isSubmittingRef.current = false;
       setIsSubmittingAttendance(false);
@@ -2203,13 +2210,34 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
                               <AlertTriangle className="w-6 h-6" />
                             </div>
                             <p className="text-xs text-rose-300 font-medium">{cameraError}</p>
-                            <button
-                              type="button"
-                              onClick={() => startCamera()}
-                              className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold transition-all shadow-md cursor-pointer"
-                            >
-                              Coba Nyalakan Lagi
-                            </button>
+                            <p className="text-[11px] text-slate-400 leading-relaxed">
+                              Jika memakai aplikasi terpasang (PWA), buka <strong>Pengaturan HP → Aplikasi → Chrome/HRIS → Izin → Kamera (Izinkan)</strong>, atau gunakan kamera HP langsung di bawah.
+                            </p>
+                            <input
+                              ref={fileInputRef}
+                              type="file"
+                              accept="image/*"
+                              capture="user"
+                              onChange={handleFileUpload}
+                              className="hidden"
+                            />
+                            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => startCamera()}
+                                className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold transition-all shadow-md cursor-pointer"
+                              >
+                                Coba Nyalakan Lagi
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => fileInputRef.current?.click()}
+                                className="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold transition-all shadow-md cursor-pointer flex items-center gap-1.5"
+                              >
+                                <Camera className="w-3.5 h-3.5" />
+                                <span>Gunakan Kamera HP</span>
+                              </button>
+                            </div>
                           </div>
                         ) : (
                           <>

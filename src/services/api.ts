@@ -301,7 +301,7 @@ export const api = {
       newEndDate: string;
     };
   }> {
-    const res = await fetch('/api/attendance', {
+    const res = await fetchWithRetry('/api/attendance', {
       method: 'POST',
       headers: api.getAuthHeaders(),
       body: JSON.stringify(record)

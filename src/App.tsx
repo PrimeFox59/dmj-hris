@@ -1145,33 +1145,25 @@ export function App() {
 
   // Submit new attendance record (Always promote most recent activity to index 0)
   const handleAttendanceSubmit = async (record: AttendanceRecord) => {
-    setAttendances(prev => {
-      const existing = prev.find(a => a.id === record.id || (a.employeeId === record.employeeId && a.date === record.date));
-      const merged = existing ? {
-        ...existing,
-        ...record,
-        checkInLocation: record.checkInLocation || existing.checkInLocation || existing.location,
-        checkOutLocation: record.checkOutLocation || existing.checkOutLocation,
-        checkInNote: record.checkInNote || existing.checkInNote || (existing.attendanceType === 'CHECK_IN' ? existing.note : undefined),
-        checkOutNote: record.checkOutNote || existing.checkOutNote || (record.attendanceType === 'CHECK_OUT' ? record.note : undefined),
-        checkInBiometric: record.checkInBiometric || existing.checkInBiometric || existing.biometricVerification,
-        checkOutBiometric: record.checkOutBiometric || existing.checkOutBiometric || (record.attendanceType === 'CHECK_OUT' ? record.biometricVerification : undefined)
-      } : record;
-      const rest = prev.filter(a => a.id !== merged.id && !(a.employeeId === merged.employeeId && a.date === merged.date));
-      return [merged, ...rest];
-    });
-
-    // Save to authoritative SQLite backend: handles replacement and returns canonical approvals
+    // Save to authoritative SQLite backend first: only update local state after server confirms
     try {
       const res = await api.saveAttendance(record);
-      if (res && res.record) {
-        setAttendances(prev => {
-          const existing = prev.find(a => a.id === res.record.id || (a.employeeId === res.record.employeeId && a.date === res.record.date));
-          const merged = existing ? { ...existing, ...res.record } : res.record;
-          const rest = prev.filter(a => a.id !== merged.id && !(a.employeeId === merged.employeeId && a.date === merged.date));
-          return [merged, ...rest];
-        });
-      }
+      const canonicalRecord = res?.record ? { ...record, ...res.record } : record;
+      setAttendances(prev => {
+        const existing = prev.find(a => a.id === canonicalRecord.id || (a.employeeId === canonicalRecord.employeeId && a.date === canonicalRecord.date));
+        const merged = existing ? {
+          ...existing,
+          ...canonicalRecord,
+          checkInLocation: canonicalRecord.checkInLocation || existing.checkInLocation || existing.location,
+          checkOutLocation: canonicalRecord.checkOutLocation || existing.checkOutLocation,
+          checkInNote: canonicalRecord.checkInNote || existing.checkInNote || (existing.attendanceType === 'CHECK_IN' ? existing.note : undefined),
+          checkOutNote: canonicalRecord.checkOutNote || existing.checkOutNote || (existing.attendanceType === 'CHECK_OUT' ? existing.note : undefined),
+          checkInBiometric: canonicalRecord.checkInBiometric || existing.checkInBiometric || existing.biometricVerification,
+          checkOutBiometric: canonicalRecord.checkOutBiometric || existing.checkOutBiometric || (canonicalRecord.attendanceType === 'CHECK_OUT' ? canonicalRecord.biometricVerification : undefined)
+        } : canonicalRecord;
+        const rest = prev.filter(a => a.id !== merged.id && !(a.employeeId === merged.employeeId && a.date === merged.date));
+        return [merged, ...rest];
+      });
 
       // Reconcile approvals from backend Single Source of Truth (SSOT)
       if (res && res.removedApprovalIds && res.removedApprovalIds.length > 0) {
@@ -1223,6 +1215,7 @@ export function App() {
       return res;
     } catch (err) {
       console.error('Failed to save attendance to SQLite', err);
+      throw err;
     }
   };
 
