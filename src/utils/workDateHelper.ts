@@ -1,5 +1,87 @@
 import { ApprovalItem } from '../types';
 
+export type ApprovalBadgeCategory = 'SICK' | 'LEAVE' | 'PERMIT' | 'DINAS_LUAR';
+
+const LEAVE_TYPE_BADGE_MAP: Record<string, { category: ApprovalBadgeCategory; label: string }> = {
+  CUTI_TAHUNAN: { category: 'LEAVE', label: 'Cuti Tahunan' },
+  CUTI_ROSTER_NON_LOKAL: { category: 'LEAVE', label: 'Cuti Roster' },
+  CUTI_SAKIT: { category: 'SICK', label: 'Cuti Sakit (SKD)' },
+  CUTI_MELAHIRKAN: { category: 'LEAVE', label: 'Cuti Melahirkan' },
+  CUTI_MENIKAH: { category: 'LEAVE', label: 'Cuti Menikah' },
+  CUTI_BESAR: { category: 'LEAVE', label: 'Cuti Besar' },
+  CUTI_KHUSUS: { category: 'LEAVE', label: 'Cuti Khusus' },
+  IZIN_DUKA: { category: 'PERMIT', label: 'Izin Duka' },
+  IZIN_KEPERLUAN_PRIBADI: { category: 'PERMIT', label: 'Izin Pribadi' },
+  IZIN_PRIBADI: { category: 'PERMIT', label: 'Izin Pribadi' },
+  IZIN_KHUSUS: { category: 'PERMIT', label: 'Izin Khusus' }
+};
+
+const TEXT_BADGE_RULES: Array<{ pattern: RegExp; category: ApprovalBadgeCategory; label: string }> = [
+  { pattern: /\bdinas\s*luar\b/, category: 'DINAS_LUAR', label: 'Dinas Luar' },
+  { pattern: /\b(sakit|skd)\b/, category: 'SICK', label: 'Cuti Sakit (SKD)' },
+  { pattern: /\bcuti\s+tahunan\b/, category: 'LEAVE', label: 'Cuti Tahunan' },
+  { pattern: /\bcuti\s+roster\b/, category: 'LEAVE', label: 'Cuti Roster' },
+  { pattern: /\bmelahirkan\b/, category: 'LEAVE', label: 'Cuti Melahirkan' },
+  { pattern: /\b(menikah|nikah)\b/, category: 'LEAVE', label: 'Cuti Menikah' },
+  { pattern: /\bcuti\s+besar\b/, category: 'LEAVE', label: 'Cuti Besar' },
+  { pattern: /\bcuti\s+khusus\b/, category: 'LEAVE', label: 'Cuti Khusus' },
+  { pattern: /\bcuti\b/, category: 'LEAVE', label: 'Cuti' },
+  { pattern: /\b(duka|meninggal|takziah)\b/, category: 'PERMIT', label: 'Izin Duka' },
+  { pattern: /\b(keperluan\s+pribadi|izin\s+pribadi)\b/, category: 'PERMIT', label: 'Izin Pribadi' },
+  { pattern: /\bizin\s+khusus\b/, category: 'PERMIT', label: 'Izin Khusus' }
+];
+
+function formatLeaveCodeLabel(rawCode: string): string {
+  return rawCode
+    .toLowerCase()
+    .split('_')
+    .filter(Boolean)
+    .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+/**
+ * Resolves the canonical category and display label for an approved
+ * LEAVE, PERMIT, or DINAS_LUAR request across HR tables, exports, and calendars.
+ */
+export function resolveApprovalBadge(app: ApprovalItem): { category: ApprovalBadgeCategory; label: string } {
+  if (app.type === 'DINAS_LUAR') {
+    return { category: 'DINAS_LUAR', label: 'Dinas Luar' };
+  }
+
+  const rawLeaveType = String(app.leaveType || '').toUpperCase().trim();
+  if (rawLeaveType) {
+    if (LEAVE_TYPE_BADGE_MAP[rawLeaveType]) {
+      return LEAVE_TYPE_BADGE_MAP[rawLeaveType];
+    }
+    if (rawLeaveType.includes('SAKIT')) {
+      return { category: 'SICK', label: 'Cuti Sakit (SKD)' };
+    }
+    if (rawLeaveType.startsWith('CUTI_')) {
+      return { category: 'LEAVE', label: formatLeaveCodeLabel(rawLeaveType) };
+    }
+    if (rawLeaveType.startsWith('IZIN_')) {
+      return { category: 'PERMIT', label: formatLeaveCodeLabel(rawLeaveType) };
+    }
+  }
+
+  // Strip "potong cuti" (often appended to sick/permit titles) before scanning for generic "cuti".
+  const combinedText = `${app.title || ''} ${app.description || ''}`
+    .toLowerCase()
+    .replace(/potong\s+cuti/g, ' ');
+
+  for (const rule of TEXT_BADGE_RULES) {
+    if (rule.pattern.test(combinedText)) {
+      return { category: rule.category, label: rule.label };
+    }
+  }
+
+  if (app.type === 'LEAVE') {
+    return { category: 'LEAVE', label: 'Cuti' };
+  }
+  return { category: 'PERMIT', label: 'Izin Resmi' };
+}
+
 export function formatLocalYMD(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');

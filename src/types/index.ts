@@ -392,7 +392,18 @@ export interface AttendanceRecord {
   originalStatus?: string;
 }
 
-export type LeaveType = 'CUTI_TAHUNAN' | 'CUTI_ROSTER_NON_LOKAL' | 'CUTI_SAKIT' | 'CUTI_MELAHIRKAN' | 'CUTI_MENIKAH' | 'IZIN_KEPERLUAN_PRIBADI' | 'IZIN_DUKA';
+export type LeaveType =
+  | 'CUTI_TAHUNAN'
+  | 'CUTI_ROSTER_NON_LOKAL'
+  | 'CUTI_SAKIT'
+  | 'CUTI_MELAHIRKAN'
+  | 'CUTI_MENIKAH'
+  | 'CUTI_BESAR'
+  | 'CUTI_KHUSUS'
+  | 'IZIN_KEPERLUAN_PRIBADI'
+  | 'IZIN_PRIBADI'
+  | 'IZIN_KHUSUS'
+  | 'IZIN_DUKA';
 
 export type KasbonRepaymentType = 'TOTAL_BULANAN' | 'CICILAN';
 export type KasbonStatus = 'PENDING' | 'APPROVED' | 'DISBURSED' | 'REJECTED' | 'COMPLETED';

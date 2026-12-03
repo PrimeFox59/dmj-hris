@@ -32,7 +32,7 @@ import {
   Download
 } from 'lucide-react';
 import { Employee, AttendanceRecord, ApprovalItem, Project, SalaryRuleConfig } from '../types';
-import { resolveApprovalDates, matchesEmployeeRecord } from '../utils/workDateHelper';
+import { resolveApprovalDates, matchesEmployeeRecord, resolveApprovalBadge, ApprovalBadgeCategory } from '../utils/workDateHelper';
 
 interface HrRoomTabProps {
   currentUser: Employee;
@@ -46,7 +46,7 @@ interface HrRoomTabProps {
 
 type DatePreset = 'TODAY' | 'LAST_7' | 'THIS_MONTH' | 'LAST_30' | 'ALL' | 'CUSTOM';
 type ComplianceFilter = 'ALL' | 'ON_TIME' | 'LATE' | 'LEAVE' | 'ABSENT' | 'OUT_GEOFENCE' | 'FRAUD_BIOMETRIC';
-type ApprovalCategory = 'SICK' | 'LEAVE' | 'PERMIT' | 'DINAS_LUAR';
+type ApprovalCategory = ApprovalBadgeCategory;
 
 type DetailLogItem = AttendanceRecord & {
   isApprovalLog?: boolean;
@@ -73,22 +73,6 @@ const APPROVAL_BADGE_STYLES: Record<ApprovalCategory, { pill: string; dot: strin
     dot: 'bg-violet-500'
   }
 };
-
-function resolveApprovalBadge(app: ApprovalItem): { category: ApprovalCategory; label: string } {
-  if (app.type === 'DINAS_LUAR') {
-    return { category: 'DINAS_LUAR', label: 'Dinas Luar' };
-  }
-  const isSick =
-    app.leaveType === 'CUTI_SAKIT' ||
-    (app.type === 'PERMIT' && Boolean(app.title?.toLowerCase().includes('sakit')));
-  if (isSick) {
-    return { category: 'SICK', label: 'Sakit (SKD)' };
-  }
-  if (app.type === 'LEAVE') {
-    return { category: 'LEAVE', label: 'Cuti Resmi' };
-  }
-  return { category: 'PERMIT', label: 'Izin Resmi' };
-}
 
 // Helper format durasi jam kerja (Work Hour)
 function formatWorkDuration(checkInTime?: string, checkOutTime?: string): string | null {
@@ -1124,6 +1108,11 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
       if (item.isApprovalLog && item.approvalLabel) {
         const app = item.approvalItem;
         const noteParts = [app?.title, app?.description].filter(Boolean).join(' — ');
+        const detailNote = noteParts
+          ? noteParts.toLowerCase().includes(item.approvalLabel.toLowerCase())
+            ? noteParts
+            : `${item.approvalLabel} — ${noteParts}`
+          : item.approvalLabel;
         return {
           'ID Login': loginId,
           Tanggal: item.date,
@@ -1137,7 +1126,7 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
           Masuk: item.approvalLabel,
           Pulang: 'Disetujui',
           'Work Hour': item.approvalLabel,
-          Keterangan: noteParts || item.approvalLabel
+          Keterangan: detailNote
         };
       }
 
@@ -1811,10 +1800,10 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
                           if (item.isApprovalLog && approvalStyle) {
                             return (
                               <span
-                                className={`inline-flex items-center gap-1 font-mono-code hr-text-auto-xs font-bold px-2 py-0.5 rounded-md border shadow-2xs ${approvalStyle.pill}`}
+                                className={`inline-flex items-center gap-1 font-mono-code hr-text-auto-xs font-bold px-2 py-0.5 rounded-md border shadow-2xs max-w-full ${approvalStyle.pill}`}
                                 title={approvalTooltip}
                               >
-                                {item.approvalLabel}
+                                <span className="truncate">{item.approvalLabel}</span>
                               </span>
                             );
                           }

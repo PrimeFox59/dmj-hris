@@ -36,7 +36,7 @@ import {
 } from '../types';
 import { getEmployeeProjectSchedule } from '../utils/scheduleHelper';
 import { api } from '../services/api';
-import { getNationalHolidays, matchesEmployeeRecord, resolveApprovalDates } from '../utils/workDateHelper';
+import { getNationalHolidays, matchesEmployeeRecord, resolveApprovalDates, resolveApprovalBadge } from '../utils/workDateHelper';
 
 export interface AttendanceCalendarModalProps {
   isOpen: boolean;
@@ -232,11 +232,11 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
       // Find attendance record
       const att = empAttendances.find(a => (a.date || '').slice(0, 10) === dateStr);
 
-      // Find approved leave/permit/sick request
+      // Find approved leave/permit/sick/dinas luar request
       const approvedLeave = empApprovals.find(app => {
         if (app.status !== 'APPROVED') return false;
         const isSick = app.leaveType === 'CUTI_SAKIT' || (app.type === 'PERMIT' && Boolean(app.title?.toLowerCase().includes('sakit')));
-        if (app.type !== 'LEAVE' && app.type !== 'PERMIT' && !isSick) return false;
+        if (app.type !== 'LEAVE' && app.type !== 'PERMIT' && app.type !== 'DINAS_LUAR' && !isSick) return false;
         return resolveApprovalDates(app).includes(dateStr);
       });
 
@@ -280,11 +280,7 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
         }
       } else if (approvedLeave) {
         status = 'CUTI_IZIN';
-        const leaveLabel = approvedLeave.leaveType === 'CUTI_SAKIT'
-          ? 'Cuti Sakit'
-          : approvedLeave.type === 'LEAVE'
-          ? 'Cuti Kerja'
-          : 'Izin Resmi';
+        const leaveLabel = resolveApprovalBadge(approvedLeave).label;
         statusLabel = `📋 ${leaveLabel}`;
         statusColor = 'blue';
       } else if (!isWorkDay) {
@@ -789,7 +785,7 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                         statusBadge = (
                           <div className="mt-1">
                             <span className="text-[9px] font-bold text-blue-700 dark:text-blue-300 truncate block">
-                              🌴 {d.approvedLeave?.leaveType === 'CUTI_SAKIT' ? 'Sakit' : 'Cuti'}
+                              🌴 {d.approvedLeave ? resolveApprovalBadge(d.approvedLeave).label : 'Cuti'}
                             </span>
                           </div>
                         );
