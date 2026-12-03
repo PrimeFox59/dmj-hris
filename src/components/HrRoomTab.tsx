@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import * as echarts from 'echarts';
+import { AttendanceCalendarModal } from './AttendanceCalendarModal';
 import {
   Users,
   Calendar,
@@ -147,6 +149,8 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
 
   // Selected Employee for Detail Modal
   const [inspectedEmployee, setInspectedEmployee] = useState<Employee | null>(null);
+  // Selected Employee for Attendance Calendar Modal
+  const [calendarEmployee, setCalendarEmployee] = useState<Employee | null>(null);
 
   // Photo Inspector Modal State
   const [selectedPhotoItem, setSelectedPhotoItem] = useState<AttendanceRecord | null>(null);
@@ -1400,10 +1404,10 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            if (emp) setSearchQuery(emp.loginId || emp.name);
+                            if (emp) setCalendarEmployee(emp);
                           }}
                           className="text-left group cursor-pointer focus:outline-none flex items-center gap-1.5 w-full min-w-0"
-                          title={`Lihat profil: ${item.employeeName} (${loginId})`}
+                          title={`Lihat kalender presensi: ${item.employeeName} (${loginId})`}
                         >
                           {emp?.avatar ? (
                             <img
@@ -2026,6 +2030,21 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Interactive Attendance & Work Calendar Modal for Selected Employee */}
+      {calendarEmployee && typeof document !== 'undefined' && createPortal(
+        <AttendanceCalendarModal
+          isOpen={true}
+          onClose={() => setCalendarEmployee(null)}
+          employee={calendarEmployee}
+          attendances={attendances}
+          approvals={approvals}
+          projects={projects}
+          salaryRules={salaryRules}
+          onNavigateToTab={onNavigateToTab}
+        />,
+        document.body
       )}
     </div>
   );
