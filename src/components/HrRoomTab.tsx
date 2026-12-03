@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import * as echarts from 'echarts';
+import * as XLSX from 'xlsx';
 import { AttendanceCalendarModal } from './AttendanceCalendarModal';
 import {
   Users,
@@ -27,9 +28,11 @@ import {
   AlertCircle,
   HelpCircle,
   Camera,
-  CameraOff
+  CameraOff,
+  Download
 } from 'lucide-react';
 import { Employee, AttendanceRecord, ApprovalItem, Project, SalaryRuleConfig } from '../types';
+import { resolveApprovalDates, matchesEmployeeRecord } from '../utils/workDateHelper';
 
 interface HrRoomTabProps {
   currentUser: Employee;
@@ -43,6 +46,49 @@ interface HrRoomTabProps {
 
 type DatePreset = 'TODAY' | 'LAST_7' | 'THIS_MONTH' | 'LAST_30' | 'ALL' | 'CUSTOM';
 type ComplianceFilter = 'ALL' | 'ON_TIME' | 'LATE' | 'LEAVE' | 'ABSENT' | 'OUT_GEOFENCE' | 'FRAUD_BIOMETRIC';
+type ApprovalCategory = 'SICK' | 'LEAVE' | 'PERMIT' | 'DINAS_LUAR';
+
+type DetailLogItem = AttendanceRecord & {
+  isApprovalLog?: boolean;
+  approvalItem?: ApprovalItem;
+  approvalCategory?: ApprovalCategory;
+  approvalLabel?: string;
+};
+
+const APPROVAL_BADGE_STYLES: Record<ApprovalCategory, { pill: string; dot: string }> = {
+  SICK: {
+    pill: 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200/80',
+    dot: 'bg-amber-500'
+  },
+  LEAVE: {
+    pill: 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-200/80',
+    dot: 'bg-emerald-500'
+  },
+  PERMIT: {
+    pill: 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-sky-200/80',
+    dot: 'bg-sky-500'
+  },
+  DINAS_LUAR: {
+    pill: 'bg-violet-50 hover:bg-violet-100 text-violet-900 border-violet-200/80',
+    dot: 'bg-violet-500'
+  }
+};
+
+function resolveApprovalBadge(app: ApprovalItem): { category: ApprovalCategory; label: string } {
+  if (app.type === 'DINAS_LUAR') {
+    return { category: 'DINAS_LUAR', label: 'Dinas Luar' };
+  }
+  const isSick =
+    app.leaveType === 'CUTI_SAKIT' ||
+    (app.type === 'PERMIT' && Boolean(app.title?.toLowerCase().includes('sakit')));
+  if (isSick) {
+    return { category: 'SICK', label: 'Sakit (SKD)' };
+  }
+  if (app.type === 'LEAVE') {
+    return { category: 'LEAVE', label: 'Cuti Resmi' };
+  }
+  return { category: 'PERMIT', label: 'Izin Resmi' };
+}
 
 // Helper format durasi jam kerja (Work Hour)
 function formatWorkDuration(checkInTime?: string, checkOutTime?: string): string | null {
@@ -409,6 +455,8 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
         if (att.isLate || (att.lateMinutes && att.lateMinutes > 0)) return false;
       } else if (complianceFilter === 'LATE') {
         if (!att.isLate && (!att.lateMinutes || att.lateMinutes <= 0)) return false;
+      } else if (complianceFilter === 'LEAVE') {
+        if (att.status !== 'LEAVE' && att.status !== 'SICK' && att.status !== 'PERMIT') return false;
       } else if (complianceFilter === 'OUT_GEOFENCE') {
         if (att.location?.inGeofence) return false;
       } else if (complianceFilter === 'FRAUD_BIOMETRIC') {
@@ -427,6 +475,134 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
     searchQuery,
     complianceFilter,
     employees
+  ]);
+
+  // Combined Detail Logs (Actual Attendances + APPROVED Leave/Permit/Sick/Dinas Luar without attendance record)
+  const scopedDetailLogs = useMemo<DetailLogItem[]>(() => {
+    const baseLogs: DetailLogItem[] = scopedAttendances.map(att => ({ ...att, isApprovalLog: false }));
+
+    if (complianceFilter !== 'ALL' && complianceFilter !== 'LEAVE') {
+      return baseLogs;
+    }
+
+    const approvalLogs: DetailLogItem[] = [];
+    const seenApprovalDayKeys = new Set<string>();
+    const query = searchQuery.toLowerCase().trim();
+
+    (approvals || []).forEach(app => {
+      if (app.status !== 'APPROVED') return;
+      if (
+        app.type !== 'LEAVE' &&
+        app.type !== 'PERMIT' &&
+        app.type !== 'DINAS_LUAR' &&
+        app.leaveType !== 'CUTI_SAKIT'
+      ) {
+        return;
+      }
+
+      const emp = employees.find(e => matchesEmployeeRecord(e, app));
+      const empTarget = emp || {
+        id: app.employeeId,
+        nik: app.employeeNik,
+        name: app.employeeName
+      };
+
+      const effectiveProjectId = app.projectId || emp?.assignedProjectId;
+      if (selectedProjectId !== 'ALL' && effectiveProjectId !== selectedProjectId) return;
+
+      const effectiveDept = emp?.department || app.department || '';
+      if (selectedDepartment !== 'ALL' && effectiveDept !== selectedDepartment) return;
+
+      const resolvedName = emp?.name || app.employeeName || '';
+      const resolvedNik = emp?.nik || app.employeeNik || '';
+      const resolvedId = emp?.id || app.employeeId || '';
+      const resolvedLoginId =
+        emp?.loginId ||
+        (resolvedId ? empLoginMap.get(resolvedId) : undefined) ||
+        app.employeeLoginId ||
+        (resolvedId === 'EMP-001' ? 'admin' : resolvedId);
+
+      if (query) {
+        const haystacks = [resolvedName, resolvedNik, resolvedId, resolvedLoginId].map(v => v.toLowerCase());
+        if (!haystacks.some(h => h.includes(query))) return;
+      }
+
+      const badge = resolveApprovalBadge(app);
+      const dates = resolveApprovalDates(app);
+
+      dates.forEach(dStr => {
+        if ((startDate && dStr < startDate) || (endDate && dStr > endDate)) return;
+
+        // Skip if employee already has an AttendanceRecord on this exact date
+        const hasAttOnDate = attendances.some(
+          a => (a.date || '').slice(0, 10) === dStr && matchesEmployeeRecord(empTarget, a)
+        );
+        if (hasAttOnDate) return;
+
+        const dedupKey = `${resolvedId || resolvedNik || resolvedName.toLowerCase()}::${dStr}`;
+        if (seenApprovalDayKeys.has(dedupKey)) return;
+        seenApprovalDayKeys.add(dedupKey);
+
+        approvalLogs.push({
+          id: `APR-${app.id}-${dStr}`,
+          employeeId: resolvedId,
+          employeeLoginId: resolvedLoginId,
+          employeeName: resolvedName,
+          employeeNik: resolvedNik,
+          department: effectiveDept,
+          date: dStr,
+          mode: badge.category === 'DINAS_LUAR' ? 'DINAS_LUAR' : 'WFO',
+          status:
+            badge.category === 'DINAS_LUAR'
+              ? 'DINAS_LUAR'
+              : badge.category === 'SICK'
+              ? 'SICK'
+              : badge.category === 'LEAVE'
+              ? 'LEAVE'
+              : 'PERMIT',
+          location: {
+            lat: 0,
+            lng: 0,
+            accuracy: 0,
+            address: app.title || badge.label,
+            inGeofence: true,
+            distanceMeters: 0
+          },
+          note: app.description || app.title || badge.label,
+          isLate: false,
+          lateMinutes: 0,
+          projectId: effectiveProjectId,
+          projectCode: app.projectCode,
+          projectName: app.projectName,
+          approvalStatus: 'APPROVED',
+          approvedBy: app.reviewedBy || app.hrApprovedBy || app.pmApprovedBy,
+          approvalDate: app.reviewedAt || app.hrApprovedAt || app.pmApprovedAt,
+          approvalNote: app.reviewNote || app.hrReviewNote || app.pmReviewNote,
+          isApprovalLog: true,
+          approvalItem: app,
+          approvalCategory: badge.category,
+          approvalLabel: badge.label
+        });
+      });
+    });
+
+    return [...baseLogs, ...approvalLogs].sort((a, b) => {
+      const dateCmp = (b.date || '').localeCompare(a.date || '');
+      if (dateCmp !== 0) return dateCmp;
+      return (a.employeeName || '').localeCompare(b.employeeName || '', 'id', { sensitivity: 'base' });
+    });
+  }, [
+    scopedAttendances,
+    approvals,
+    attendances,
+    employees,
+    empLoginMap,
+    startDate,
+    endDate,
+    selectedProjectId,
+    selectedDepartment,
+    searchQuery,
+    complianceFilter
   ]);
 
   // =========================================================================
@@ -932,8 +1108,75 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
 
   // Displayed Attendance History (Load More / Pagination)
   const displayedAttendances = useMemo(() => {
-    return scopedAttendances.slice(0, visibleRowsCount);
-  }, [scopedAttendances, visibleRowsCount]);
+    return scopedDetailLogs.slice(0, visibleRowsCount);
+  }, [scopedDetailLogs, visibleRowsCount]);
+
+  // Export Log Riwayat Presensi Detail (including Approved Leaves/Permits/Sick/Dinas Luar) to Excel
+  const handleExportDetailExcel = () => {
+    if (scopedDetailLogs.length === 0) return;
+
+    const rows = scopedDetailLogs.map(item => {
+      const emp = employees.find(e => matchesEmployeeRecord(e, item));
+      const loginId = getLoginBadge(item);
+      const projInfo = getProjectInfo(item);
+      const dayName = getDayNameIndo(item.date);
+
+      if (item.isApprovalLog && item.approvalLabel) {
+        const app = item.approvalItem;
+        const noteParts = [app?.title, app?.description].filter(Boolean).join(' — ');
+        return {
+          'ID Login': loginId,
+          Tanggal: item.date,
+          Hari: dayName || '-',
+          'Nama Karyawan': item.employeeName || emp?.name || '-',
+          NIK: item.employeeNik || emp?.nik || '-',
+          Departemen: item.department || emp?.department || '-',
+          Proyek: projInfo.name,
+          'Kode Proyek': projInfo.code,
+          Status: item.approvalLabel,
+          Masuk: item.approvalLabel,
+          Pulang: 'Disetujui',
+          'Work Hour': item.approvalLabel,
+          Keterangan: noteParts || item.approvalLabel
+        };
+      }
+
+      const noteInfo = extractUserAttendanceNote(item);
+      const isLate = item.isLate || (item.lateMinutes && item.lateMinutes > 0);
+      const duration = formatWorkDuration(item.checkInTime, item.checkOutTime);
+      const workHourText = duration || (item.checkInTime && !item.checkOutTime ? 'Sedang Kerja' : '-');
+      const statusText = isLate
+        ? `Terlambat (${item.lateMinutes || 0}m)`
+        : item.mode === 'DINAS_LUAR'
+        ? 'Hadir (Dinas Luar)'
+        : 'Tepat Waktu';
+
+      return {
+        'ID Login': loginId,
+        Tanggal: item.date,
+        Hari: dayName || '-',
+        'Nama Karyawan': item.employeeName || emp?.name || '-',
+        NIK: item.employeeNik || emp?.nik || '-',
+        Departemen: item.department || emp?.department || '-',
+        Proyek: projInfo.name,
+        'Kode Proyek': projInfo.code,
+        Status: statusText,
+        Masuk: item.checkInTime ? `${item.checkInTime.replace(/\s*WIB/i, '')} WIB` : '-',
+        Pulang: item.checkOutTime ? `${item.checkOutTime.replace(/\s*WIB/i, '')} WIB` : 'Belum',
+        'Work Hour': workHourText,
+        Keterangan: noteInfo.text
+      };
+    });
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = Object.keys(rows[0] || {}).map(key => {
+      const maxLen = Math.max(key.length, ...rows.slice(0, 100).map(r => String((r as Record<string, unknown>)[key] || '').length));
+      return { wch: Math.min(Math.max(maxLen + 3, 12), 45) };
+    });
+    XLSX.utils.book_append_sheet(wb, ws, 'Log Riwayat Presensi');
+    XLSX.writeFile(wb, `Log_Riwayat_Presensi_${startDate}_sd_${endDate}.xlsx`);
+  };
 
   return (
     <div className="space-y-6">
@@ -1260,6 +1503,7 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
               { id: 'ALL', label: 'Semua Status', dot: null },
               { id: 'LATE', label: 'Hanya Terlambat', dot: 'bg-amber-500' },
               { id: 'ON_TIME', label: 'Hanya Tepat Waktu', dot: 'bg-emerald-500' },
+              { id: 'LEAVE', label: 'Cuti / Izin / Dinas', dot: 'bg-sky-500' },
               { id: 'OUT_GEOFENCE', label: 'Luar Geofence', dot: 'bg-orange-500' },
               { id: 'FRAUD_BIOMETRIC', label: 'Mismatch Biometrik (<60%)', dot: 'bg-rose-500' }
             ] as const).map(tab => {
@@ -1303,7 +1547,7 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
           {/* Record Counters */}
           <div className="flex items-center gap-2 text-xs font-mono-code text-slate-500">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span>Menemukan <b>{scopedAttendances.length}</b> rekaman log</span>
+            <span>Menemukan <b>{scopedDetailLogs.length}</b> rekaman log</span>
           </div>
         </div>
       </div>
@@ -1319,13 +1563,23 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
               <span>Log Riwayat Presensi Detail</span>
             </h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Rekaman presensi masuk, pulang, dan kalkulasi work hour per individu
+              Rekaman presensi masuk, pulang, cuti/izin disetujui, dan kalkulasi work hour per individu
             </p>
           </div>
-          <div className="flex items-center gap-2 self-start sm:self-auto">
+          <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
             <span className="text-xs font-mono-code font-bold text-slate-700 bg-slate-100 border border-slate-200 px-3 py-1 rounded-full">
-              Menampilkan {Math.min(displayedAttendances.length, visibleRowsCount)} dari {scopedAttendances.length}
+              Menampilkan {Math.min(displayedAttendances.length, visibleRowsCount)} dari {scopedDetailLogs.length}
             </span>
+            <button
+              type="button"
+              onClick={handleExportDetailExcel}
+              disabled={scopedDetailLogs.length === 0}
+              className="px-3 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold font-mono-code transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed shadow-2xs"
+              title="Unduh Log Riwayat Presensi Detail (.xlsx)"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export Excel</span>
+            </button>
           </div>
         </div>
 
@@ -1365,12 +1619,16 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
                 </tr>
               ) : (
                 displayedAttendances.map(item => {
-                  const emp = employees.find(e => e.id === item.employeeId || e.nik === item.employeeNik);
+                  const emp = employees.find(e => matchesEmployeeRecord(e, item));
                   const loginId = getLoginBadge(item);
                   const projInfo = getProjectInfo(item);
-                  const noteInfo = extractUserAttendanceNote(item);
-                  const isLate = item.isLate || (item.lateMinutes && item.lateMinutes > 0);
                   const dayName = getDayNameIndo(item.date);
+                  const approvalStyle = item.isApprovalLog && item.approvalCategory
+                    ? APPROVAL_BADGE_STYLES[item.approvalCategory]
+                    : null;
+                  const approvalTooltip = item.approvalItem
+                    ? `${item.approvalItem.title || item.approvalLabel}${item.approvalItem.description ? ` — ${item.approvalItem.description}` : ''}`
+                    : item.approvalLabel;
 
                   return (
                     <tr key={item.id} className="hover:bg-slate-50/80 transition-colors">
@@ -1446,7 +1704,19 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
 
                       {/* 5. Masuk */}
                       <td className="py-2 px-2 whitespace-nowrap">
-                        {item.checkInTime ? (
+                        {item.isApprovalLog && approvalStyle ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (emp) setCalendarEmployee(emp);
+                            }}
+                            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border font-mono-code hr-text-auto-sm font-bold transition-all shadow-2xs ${approvalStyle.pill} ${emp ? 'cursor-pointer' : 'cursor-default'}`}
+                            title={approvalTooltip}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${approvalStyle.dot}`} />
+                            <span>{item.approvalLabel}</span>
+                          </button>
+                        ) : item.checkInTime ? (
                           <button
                             type="button"
                             onClick={() => {
@@ -1486,7 +1756,15 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
 
                       {/* 6. Pulang */}
                       <td className="py-2 px-2 whitespace-nowrap">
-                        {item.checkOutTime ? (
+                        {item.isApprovalLog ? (
+                          <span
+                            className="px-2 py-0.5 rounded-md bg-emerald-50/70 text-emerald-700 hr-text-auto-xs font-mono-code font-semibold border border-emerald-200/60 inline-flex items-center gap-1"
+                            title={approvalTooltip}
+                          >
+                            <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
+                            <span>Disetujui</span>
+                          </span>
+                        ) : item.checkOutTime ? (
                           <button
                             type="button"
                             onClick={() => {
@@ -1530,6 +1808,16 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
                       {/* 7. Work Hour */}
                       <td className="py-2 px-1 whitespace-nowrap text-center">
                         {(() => {
+                          if (item.isApprovalLog && approvalStyle) {
+                            return (
+                              <span
+                                className={`inline-flex items-center gap-1 font-mono-code hr-text-auto-xs font-bold px-2 py-0.5 rounded-md border shadow-2xs ${approvalStyle.pill}`}
+                                title={approvalTooltip}
+                              >
+                                {item.approvalLabel}
+                              </span>
+                            );
+                          }
                           const duration = formatWorkDuration(item.checkInTime, item.checkOutTime);
                           if (duration) {
                             return (
@@ -1559,7 +1847,7 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
         </div>
 
         {/* Load More Button */}
-        {scopedAttendances.length > visibleRowsCount && (
+        {scopedDetailLogs.length > visibleRowsCount && (
           <div className="p-4 border-t border-slate-100 flex items-center justify-center bg-slate-50/50">
             <button
               onClick={() => setVisibleRowsCount(prev => prev + 15)}
