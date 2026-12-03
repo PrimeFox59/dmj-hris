@@ -1400,7 +1400,7 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            if (emp) setInspectedEmployee(emp);
+                            if (emp) setSearchQuery(emp.loginId || emp.name);
                           }}
                           className="text-left group cursor-pointer focus:outline-none flex items-center gap-1.5 w-full min-w-0"
                           title={`Lihat profil: ${item.employeeName} (${loginId})`}
