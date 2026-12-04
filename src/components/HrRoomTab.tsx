@@ -1157,6 +1157,19 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
       };
     });
 
+    // Sort export rows: Nama Karyawan (A-Z), then Tanggal (lama ke baru), then Masuk (ASC)
+    rows.sort((a, b) => {
+      const nameA = String(a['Nama Karyawan'] || '').trim();
+      const nameB = String(b['Nama Karyawan'] || '').trim();
+      const nameCmp = nameA.localeCompare(nameB, 'id', { sensitivity: 'base' });
+      if (nameCmp !== 0) return nameCmp;
+
+      const dateCmp = String(a.Tanggal || '').trim().localeCompare(String(b.Tanggal || '').trim());
+      if (dateCmp !== 0) return dateCmp;
+
+      return String(a.Masuk || '').trim().localeCompare(String(b.Masuk || '').trim());
+    });
+
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.json_to_sheet(rows);
     ws['!cols'] = Object.keys(rows[0] || {}).map(key => {
