@@ -1017,7 +1017,8 @@ export function getAllData(targetUser = null) {
   // Determine user role and scope for token-efficient and complete data retrieval
   const isStaff = targetUser && targetUser.systemRole === 'staff';
   const userEmpId = targetUser?.employeeId || targetUser?.id;
-  const userEmpNik = targetUser?.nik || targetUser?.employee?.nik;
+  const rawEmpNik = String(targetUser?.nik || targetUser?.employee?.nik || '').trim();
+  const userEmpNik = rawEmpNik && rawEmpNik !== '-' ? rawEmpNik : '';
   const userEmpName = (targetUser?.employee?.name || targetUser?.name || targetUser?.username || '').toLowerCase().trim();
   const userPos = (targetUser?.employee?.position || targetUser?.position || '').toLowerCase();
   const userRole = (targetUser?.role || '').toLowerCase();
@@ -1041,7 +1042,9 @@ export function getAllData(targetUser = null) {
   // For PM/Admin/HR/Finance/Superuser, load full attendance history without restrictive LIMIT 200 truncation.
   let attRows = [];
   if (isStaff && userEmpId && !isPmOrAdmin) {
-    attRows = db.prepare('SELECT id, data_json FROM attendances WHERE employeeId = ? OR (employeeNik IS NOT NULL AND employeeNik = ?) ORDER BY date DESC, COALESCE(checkOutTime, checkInTime) DESC, checkInTime DESC;').all(userEmpId, userEmpNik || userEmpId);
+    attRows = userEmpNik
+      ? db.prepare("SELECT id, data_json FROM attendances WHERE employeeId = ? OR (employeeNik IS NOT NULL AND employeeNik != '' AND employeeNik != '-' AND employeeNik = ?) ORDER BY date DESC, COALESCE(checkOutTime, checkInTime) DESC, checkInTime DESC;").all(userEmpId, userEmpNik)
+      : db.prepare("SELECT id, data_json FROM attendances WHERE employeeId = ? ORDER BY date DESC, COALESCE(checkOutTime, checkInTime) DESC, checkInTime DESC;").all(userEmpId);
   } else {
     attRows = db.prepare('SELECT id, data_json FROM attendances ORDER BY date DESC, COALESCE(checkOutTime, checkInTime) DESC, checkInTime DESC;').all();
   }
@@ -1106,7 +1109,9 @@ export function getAllData(targetUser = null) {
   // Approvals query:
   let appRows = [];
   if (isStaff && userEmpId && !isPmOrAdmin) {
-    appRows = db.prepare('SELECT id, data_json FROM approvals WHERE employeeId = ? OR (employeeNik IS NOT NULL AND employeeNik = ?) ORDER BY submittedAt DESC;').all(userEmpId, userEmpNik || userEmpId);
+    appRows = userEmpNik
+      ? db.prepare("SELECT id, data_json FROM approvals WHERE employeeId = ? OR (employeeNik IS NOT NULL AND employeeNik != '' AND employeeNik != '-' AND employeeNik = ?) ORDER BY submittedAt DESC;").all(userEmpId, userEmpNik)
+      : db.prepare("SELECT id, data_json FROM approvals WHERE employeeId = ? ORDER BY submittedAt DESC;").all(userEmpId);
   } else {
     appRows = db.prepare('SELECT id, data_json FROM approvals ORDER BY submittedAt DESC;').all();
   }
@@ -1866,8 +1871,8 @@ export function saveAttendance(record) {
   `).run(
     targetId,
     record.employeeId,
-    record.employeeName,
-    record.employeeNik,
+    record.employeeName || 'Karyawan',
+    record.employeeNik ?? '',
     record.department || 'Engineering',
     record.date,
     finalCheckIn || '',
@@ -2025,7 +2030,7 @@ export function saveAttendance(record) {
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
       `).run(
         approvalItem.id, approvalItem.type, approvalItem.employeeId,
-        approvalItem.employeeName, approvalItem.employeeNik, approvalItem.department,
+        approvalItem.employeeName || 'Karyawan', approvalItem.employeeNik ?? '', approvalItem.department,
         approvalItem.title, approvalItem.description, approvalItem.startDate,
         null, null, approvalItem.lateMinutes || null, approvalItem.status,
         approvalItem.submittedAt, null, null, null, JSON.stringify(approvalItem)
@@ -2137,7 +2142,7 @@ export function saveAttendance(record) {
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
       `).run(
         approvalItem.id, approvalItem.type, approvalItem.employeeId,
-        approvalItem.employeeName, approvalItem.employeeNik, approvalItem.department,
+        approvalItem.employeeName || 'Karyawan', approvalItem.employeeNik ?? '', approvalItem.department,
         approvalItem.title, approvalItem.description, approvalItem.startDate,
         null, null, approvalItem.lateMinutes || null, approvalItem.status,
         approvalItem.submittedAt, null, null, null, JSON.stringify(approvalItem)
@@ -2492,7 +2497,7 @@ export function updateApproval(id, status, reviewNote, reviewedBy = 'Direksi / H
         approvalStatus, data_json, updated_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP);
     `).run(
-      attId, item.employeeId, item.employeeName, item.employeeNik, item.department,
+      attId, item.employeeId, item.employeeName || 'Karyawan', item.employeeNik ?? '', item.department,
       targetDate, checkIn, checkOut,
       attRecord.mode || 'WFO', attStatus, attRecord.photoUrl || null,
       attRecord.isLate ? 1 : 0, attRecord.lateMinutes || 0, attRecord.lateReason || null,
@@ -2807,7 +2812,7 @@ export function saveApproval(item) {
       status, submittedAt, reviewedBy, reviewedAt, reviewNote, data_json, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP);
   `).run(
-    item.id, item.type, item.employeeId, item.employeeName, item.employeeNik,
+    item.id, item.type, item.employeeId, item.employeeName || 'Karyawan', item.employeeNik ?? '',
     item.department || null, item.title, item.description || item.reason || null, item.startDate,
     item.endDate || null, item.daysCount || item.totalDays || null, item.lateMinutes || null,
     item.status || 'PENDING', item.submittedAt || new Date().toISOString().replace('T', ' ').slice(0, 19),

@@ -315,8 +315,8 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
   // State Khusus Koreksi Absensi Mandiri
   const [correctionDate, setCorrectionDate] = useState<string>(initialCorrectionDate);
   const [correctionScope, setCorrectionScope] = useState<'CHECK_IN' | 'CHECK_OUT' | 'BOTH'>(initialCorrectionScope);
-  const [targetCheckInTime, setTargetCheckInTime] = useState('08:00:00');
-  const [targetCheckOutTime, setTargetCheckOutTime] = useState('17:00:00');
+  const [targetCheckInTime, setTargetCheckInTime] = useState('');
+  const [targetCheckOutTime, setTargetCheckOutTime] = useState('');
   const [targetAttendanceStatus, setTargetAttendanceStatus] = useState<'ON_TIME' | 'LATE' | 'DINAS_LUAR'>('ON_TIME');
   const [correctionReasonPreset, setCorrectionReasonPreset] = useState(() => {
     if (initialCorrectionScope === 'CHECK_OUT') return 'Lupa Check-Out Saat Selesai Jam Kerja / Pulang';
@@ -341,6 +341,8 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
   useEffect(() => {
     if (!initialOpenNewRequest) return;
 
+    setTargetCheckInTime('');
+    setTargetCheckOutTime('');
     if (typeof initialOpenNewRequest === 'string') {
       if (initialOpenNewRequest.startsWith('new-correction')) {
         const parts = initialOpenNewRequest.split(':');
@@ -457,6 +459,8 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
   // Handler seragam untuk membuka modal sesuai tombol aksi yang diklik
   const openNewRequestModal = (type: 'LEAVE' | 'PERMIT' | 'ATTENDANCE_CORRECTION' | 'KASBON') => {
     setNewRequestType(type);
+    setTargetCheckInTime('');
+    setTargetCheckOutTime('');
     if (type === 'KASBON') {
       const count = kasbonRepaymentType === 'TOTAL_BULANAN' ? 1 : kasbonInstallments;
       setNewTitle(`Pengajuan Kasbon Pribadi: Rp ${kasbonAmount.toLocaleString('id-ID')} (${kasbonRepaymentType === 'TOTAL_BULANAN' ? 'Lunas 1 Bln' : `Cicilan ${count}x`})`);
@@ -735,6 +739,7 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
         ? 'Absen Pulang Saja'
         : 'Absen Masuk & Pulang';
 
+      const normalizeTimeSec = (t: string) => (t && /^\d{2}:\d{2}$/.test(t) ? `${t}:00` : t);
       const newItem: ApprovalItem = {
         id: `APP-CORR-${Date.now()}`,
         type: 'ATTENDANCE_CORRECTION',
@@ -748,8 +753,8 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
         startDate: correctionDate,
         endDate: correctionDate,
         daysCount: 1,
-        targetCheckInTime: correctionScope !== 'CHECK_OUT' ? targetCheckInTime : undefined,
-        targetCheckOutTime: correctionScope !== 'CHECK_IN' ? (targetCheckOutTime || undefined) : undefined,
+        targetCheckInTime: correctionScope !== 'CHECK_OUT' ? normalizeTimeSec(targetCheckInTime) : undefined,
+        targetCheckOutTime: correctionScope !== 'CHECK_IN' ? (normalizeTimeSec(targetCheckOutTime) || undefined) : undefined,
         targetStatus: targetAttendanceStatus,
         projectId: targetProj?.id,
         projectCode: targetProj?.code,
@@ -2761,13 +2766,12 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
                       </div>
                       {correctionScope === 'CHECK_OUT' ? (
                         <div className="w-full rounded-xl px-3 py-2 text-xs text-slate-500 bg-slate-100/90 border border-slate-200 font-mono-code flex items-center justify-between">
-                          <span>{existingRecordForDate?.checkInTime || targetCheckInTime || '--:--:--'}</span>
+                          <span>{existingRecordForDate?.checkInTime || '(Kosong)'}</span>
                           <span className="text-[9.5px] text-slate-400 italic">Tidak dikoreksi</span>
                         </div>
                       ) : (
                         <input
                           type="time"
-                          step="1"
                           value={targetCheckInTime}
                           onChange={e => setTargetCheckInTime(e.target.value)}
                           className="w-full glass-input rounded-xl px-3 py-2 text-xs text-slate-800 font-mono-code bg-white border border-teal-300 focus:ring-2 focus:ring-teal-500"
@@ -2788,13 +2792,12 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
                       </div>
                       {correctionScope === 'CHECK_IN' ? (
                         <div className="w-full rounded-xl px-3 py-2 text-xs text-slate-500 bg-slate-100/90 border border-slate-200 font-mono-code flex items-center justify-between">
-                          <span>{existingRecordForDate?.checkOutTime || targetCheckOutTime || '--:--:--'}</span>
+                          <span>{existingRecordForDate?.checkOutTime || '(Kosong)'}</span>
                           <span className="text-[9.5px] text-slate-400 italic">Tidak dikoreksi</span>
                         </div>
                       ) : (
                         <input
                           type="time"
-                          step="1"
                           value={targetCheckOutTime}
                           onChange={e => setTargetCheckOutTime(e.target.value)}
                           className="w-full glass-input rounded-xl px-3 py-2 text-xs text-slate-800 font-mono-code bg-white border border-teal-300 focus:ring-2 focus:ring-teal-500"

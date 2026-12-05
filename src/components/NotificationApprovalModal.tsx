@@ -320,6 +320,8 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
     setActiveTab('new_request');
     setActiveReviewAction(null);
     setNewRequestType(type);
+    setTargetCheckInTime('');
+    setTargetCheckOutTime('');
     if (type === 'KASBON') {
       const count = kasbonRepaymentType === 'TOTAL_BULANAN' ? 1 : kasbonInstallments;
       setNewTitle(`Pengajuan Kasbon Pribadi: Rp ${kasbonAmount.toLocaleString('id-ID')} (${kasbonRepaymentType === 'TOTAL_BULANAN' ? 'Lunas 1 Bln' : `Cicilan ${count}x`})`);
@@ -342,8 +344,8 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
   // State Khusus Koreksi Absensi Mandiri
   const [correctionDate, setCorrectionDate] = useState(todayWib || '2026-10-12');
   const [correctionScope, setCorrectionScope] = useState<'CHECK_IN' | 'CHECK_OUT' | 'BOTH'>('CHECK_IN');
-  const [targetCheckInTime, setTargetCheckInTime] = useState('08:00:00');
-  const [targetCheckOutTime, setTargetCheckOutTime] = useState('17:00:00');
+  const [targetCheckInTime, setTargetCheckInTime] = useState('');
+  const [targetCheckOutTime, setTargetCheckOutTime] = useState('');
   const [targetAttendanceStatus, setTargetAttendanceStatus] = useState<'ON_TIME' | 'LATE' | 'DINAS_LUAR'>('ON_TIME');
   const [correctionReasonPreset, setCorrectionReasonPreset] = useState('Lupa Check-In Saat Tiba di Lokasi Proyek');
 
@@ -511,6 +513,8 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
       if (e.key === 'Escape') onClose();
     };
     if (isOpen) {
+      setTargetCheckInTime('');
+      setTargetCheckOutTime('');
       window.addEventListener('keydown', handleKeyDown);
       document.body.style.overflow = 'hidden';
     }
@@ -677,6 +681,7 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
         ? 'Absen Pulang Saja'
         : 'Absen Masuk & Pulang';
 
+      const normalizeTimeSec = (t: string) => (t && /^\d{2}:\d{2}$/.test(t) ? `${t}:00` : t);
       const newItem: ApprovalItem = {
         id: `APP-CORR-${Date.now()}`,
         type: 'ATTENDANCE_CORRECTION',
@@ -690,8 +695,8 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
         startDate: correctionDate,
         endDate: correctionDate,
         daysCount: 1,
-        targetCheckInTime: correctionScope !== 'CHECK_OUT' ? targetCheckInTime : undefined,
-        targetCheckOutTime: correctionScope !== 'CHECK_IN' ? (targetCheckOutTime || undefined) : undefined,
+        targetCheckInTime: correctionScope !== 'CHECK_OUT' ? normalizeTimeSec(targetCheckInTime) : undefined,
+        targetCheckOutTime: correctionScope !== 'CHECK_IN' ? (normalizeTimeSec(targetCheckOutTime) || undefined) : undefined,
         targetStatus: targetAttendanceStatus,
         projectId: targetProj?.id,
         projectCode: targetProj?.code,
@@ -719,6 +724,8 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
 
       setActiveTab('reviews');
       setNewDescription('');
+      setTargetCheckInTime('');
+      setTargetCheckOutTime('');
       return;
     }
 
@@ -2470,13 +2477,12 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
                       </div>
                       {correctionScope === 'CHECK_OUT' ? (
                         <div className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100/90 border border-slate-200 font-mono-code text-slate-500 flex items-center justify-between">
-                          <span>{existingRecordForDate?.checkInTime || targetCheckInTime || '--:--:--'}</span>
+                          <span>{existingRecordForDate?.checkInTime || '(Kosong)'}</span>
                           <span className="text-[9.5px] text-slate-400 italic">Tidak dikoreksi</span>
                         </div>
                       ) : (
                         <input
                           type="time"
-                          step="1"
                           value={targetCheckInTime}
                           onChange={e => setTargetCheckInTime(e.target.value)}
                           className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 border border-orange-300 font-mono-code font-bold"
@@ -2495,13 +2501,12 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
                       </div>
                       {correctionScope === 'CHECK_IN' ? (
                         <div className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100/90 border border-slate-200 font-mono-code text-slate-500 flex items-center justify-between">
-                          <span>{existingRecordForDate?.checkOutTime || targetCheckOutTime || '--:--:--'}</span>
+                          <span>{existingRecordForDate?.checkOutTime || '(Kosong)'}</span>
                           <span className="text-[9.5px] text-slate-400 italic">Tidak dikoreksi</span>
                         </div>
                       ) : (
                         <input
                           type="time"
-                          step="1"
                           value={targetCheckOutTime}
                           onChange={e => setTargetCheckOutTime(e.target.value)}
                           className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 border border-orange-300 font-mono-code font-bold"

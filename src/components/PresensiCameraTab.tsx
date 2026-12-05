@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
   LogIn,
@@ -38,7 +38,7 @@ import {
   CameraOff,
   AlertCircle
 } from 'lucide-react';
-import { Employee, AttendanceRecord, AttendanceMode, AttendanceStatus, SalaryRuleConfig, SystemRole, getEffectiveSystemRole, Project, BiometricProfile, BiometricVerificationResult } from '../types';
+import { Employee, AttendanceRecord, AttendanceMode, AttendanceStatus, SalaryRuleConfig, SystemRole, getEffectiveSystemRole, Project, BiometricProfile, BiometricVerificationResult, ApprovalItem } from '../types';
 import { rtcService } from '../services/rtcService';
 import { getEmployeeProjectSchedule } from '../utils/scheduleHelper';
 import { BiometricEnrollmentModal } from './BiometricEnrollmentModal';
@@ -113,6 +113,7 @@ interface PresensiCameraTabProps {
   employees?: Employee[];
   salaryRules: SalaryRuleConfig;
   attendanceHistory: AttendanceRecord[];
+  approvals?: ApprovalItem[];
   onSubmitAttendance: (record: AttendanceRecord) => Promise<any> | any;
   onNavigateToTab?: (tabId: string, projectIdFilter?: string) => void;
   realDetectedIp?: string;
@@ -155,6 +156,7 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
   employees = [],
   salaryRules,
   attendanceHistory,
+  approvals = [],
   onSubmitAttendance,
   onNavigateToTab,
   realDetectedIp = '103.31.205.218',
@@ -172,6 +174,7 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const isStartingCameraRef = useRef(false);
 
   const currentRole: SystemRole = getEffectiveSystemRole(currentUser);
   const isSuperOrAdmin = currentRole === 'superuser' || currentRole === 'admin' || currentRole === 'hr';
@@ -301,13 +304,37 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
   const [dinasPurpose, setDinasPurpose] = useState('Panggilan darurat perbaikan bearing SAG Mill 02 mendadak');
 
   // Deteksi tanggal hari ini & sesi aktif lintas hari (Cross-Day Shift)
-  const todayDateStr = useMemo(() => {
-    const now = rtcService.getServerNow();
-    const yyyy = now.getFullYear();
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const dd = String(now.getDate()).padStart(2, '0');
-    return `${yyyy}-${mm}-${dd}`;
+  const getWibDateStr = () =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(rtcService.getServerNow());
+  const [todayDateStr, setTodayDateStr] = useState<string>(getWibDateStr);
+
+  useEffect(() => {
+    const intervalId = setInterval(() => {
+      const nextDate = getWibDateStr();
+      setTodayDateStr(prev => (prev !== nextDate ? nextDate : prev));
+    }, 60000);
+    return () => clearInterval(intervalId);
   }, []);
+
+  const hasPendingOrApprovedCorrection = useCallback(
+    (dateStr: string, scopeMatch: 'CHECK_IN' | 'CHECK_OUT') => {
+      if (!dateStr || !approvals.length) return false;
+      const currentNikNorm = currentUser.nik ? currentUser.nik.trim().toLowerCase() : '';
+      const hasValidNik = Boolean(currentNikNorm && currentNikNorm !== '-' && !currentNikNorm.startsWith('prime-'));
+      return approvals.some(a => {
+        if (a.type !== 'ATTENDANCE_CORRECTION') return false;
+        if (a.status !== 'PENDING' && a.status !== 'APPROVED') return false;
+        const matchId = Boolean(a.employeeId && currentUser.id && a.employeeId === currentUser.id);
+        const canFallbackNik = !a.employeeId || a.employeeId === currentUser.id;
+        const matchNik = Boolean(canFallbackNik && hasValidNik && a.employeeNik && a.employeeNik.trim().toLowerCase() === currentNikNorm);
+        if (!matchId && !matchNik) return false;
+        const coversDate = a.startDate === dateStr || Boolean(a.selectedDates?.includes(dateStr));
+        if (!coversDate) return false;
+        return !a.correctionScope || a.correctionScope === 'BOTH' || a.correctionScope === scopeMatch;
+      });
+    },
+    [approvals, currentUser.id, currentUser.nik]
+  );
 
   const openPreviousSession = useMemo(() => {
     const today = attendanceHistory.find(a => a.employeeId === currentUser.id && a.date === todayDateStr);
@@ -315,8 +342,17 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
       return null; // Sesi aktif adalah hari ini
     }
     // Cari sesi kemarin atau sebelumnya yang sudah check-in tapi belum check-out
-    return attendanceHistory.find(a => a.employeeId === currentUser.id && a.date !== todayDateStr && Boolean(a.checkInTime) && !a.checkOutTime) || null;
-  }, [attendanceHistory, currentUser.id, todayDateStr]);
+    return (
+      attendanceHistory.find(
+        a =>
+          a.employeeId === currentUser.id &&
+          a.date !== todayDateStr &&
+          Boolean(a.checkInTime) &&
+          !a.checkOutTime &&
+          !hasPendingOrApprovedCorrection(a.date, 'CHECK_OUT')
+      ) || null
+    );
+  }, [attendanceHistory, currentUser.id, todayDateStr, hasPendingOrApprovedCorrection]);
 
   // Real IP Network Detection States
   const [activeIp, setActiveIp] = useState<string>(realDetectedIp);
@@ -982,7 +1018,7 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
       setIsRequirePreviousCheckOutModalOpen(true);
       return;
     }
-    if (action === 'CHECK_OUT' && !hasValidCheckInForCheckOut) {
+    if (action === 'CHECK_OUT' && !hasValidCheckInForCheckOut && !hasPendingOrApprovedCorrection(todayDateStr, 'CHECK_IN')) {
       setIsRequireSelfCheckInModalOpen(true);
       return;
     }
@@ -990,14 +1026,15 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
     setCapturedPhoto(null);
     setBiometricVerification(null);
     setIsAttendanceModalOpen(true);
-    // Trigger camera & GPS refresh directly inside user gesture for iOS/Android PWA reliability
-    startCamera();
+    // Trigger GPS refresh directly inside user gesture for iOS/Android PWA reliability (camera is managed by modal effect)
     if (!isGpsLocked) {
       fetchDeviceGps(false);
     }
   };
 
   const startCamera = async (customFacing?: 'user' | 'environment') => {
+    if (isStartingCameraRef.current) return;
+    isStartingCameraRef.current = true;
     setCameraError(null);
     const facingToUse = customFacing || cameraFacingMode;
     try {
@@ -1006,14 +1043,25 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
         streamRef.current = null;
       }
       if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: facingToUse,
-            width: { ideal: 1280 },
-            height: { ideal: 720 }
-          },
-          audio: false
-        });
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: facingToUse,
+              width: { ideal: 1280 },
+              height: { ideal: 720 }
+            },
+            audio: false
+          });
+        } catch (constraintErr: any) {
+          if (constraintErr?.name === 'NotAllowedError') {
+            throw constraintErr;
+          }
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: false
+          });
+        }
         streamRef.current = stream;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
@@ -1033,6 +1081,8 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
           : 'Kamera fisik tidak aktif atau sedang digunakan aplikasi lain. Silakan periksa akses kamera Anda.'
       );
       setCameraActive(false);
+    } finally {
+      isStartingCameraRef.current = false;
     }
   };
 
@@ -1129,44 +1179,63 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
       return;
     }
 
+    const handleGpsSuccess = async (pos: GeolocationPosition) => {
+      const lat = Number(pos.coords.latitude.toFixed(6));
+      const lng = Number(pos.coords.longitude.toFixed(6));
+      const accuracy = Math.round(pos.coords.accuracy) || 5;
+
+      const dist = calculateDistanceMeters(lat, lng, officeLat, officeLng);
+      setRealGeofenceDistance(dist);
+      setGpsSource('DEVICE_HARDWARE');
+
+      const resolvedAddress = await fetchAddressFromCoords(lat, lng);
+
+      setCoords({
+        lat,
+        lng,
+        accuracy,
+        address: resolvedAddress
+      });
+      setGpsError(null);
+      setIsGpsLocked(true);
+      setIsGpsLoading(false);
+
+      if (showToast) {
+        setSuccessToast(`📍 GPS Aktif & Terkunci! Akurasi: ±${accuracy}m`);
+        setTimeout(() => setSuccessToast(null), 3500);
+      }
+    };
+
+    const handleGpsError = (err: GeolocationPositionError) => {
+      setIsGpsLoading(false);
+      setIsGpsLocked(false);
+      let msg = 'GPS perangkat belum aktif atau izin lokasi ditolak.';
+      if (err.code === 1) {
+        msg = 'Izin lokasi GPS ditolak oleh browser. Wajib mengizinkan akses Lokasi (Allow Location) agar dapat presensi.';
+      } else if (err.code === 2) {
+        msg = 'Sinyal GPS tidak aktif. Pastikan fitur Lokasi (GPS) pada smartphone/perangkat Anda sudah diaktifkan (ON).';
+      } else if (err.code === 3) {
+        msg = 'Waktu pencarian GPS habis (Timeout). Pastikan GPS aktif dan berada di area terbuka.';
+      }
+      setGpsError(msg);
+    };
+
     navigator.geolocation.getCurrentPosition(
-      async pos => {
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        const accuracy = Math.round(pos.coords.accuracy) || 5;
-
-        const dist = calculateDistanceMeters(lat, lng, officeLat, officeLng);
-        setRealGeofenceDistance(dist);
-        setGpsSource('DEVICE_HARDWARE');
-
-        const resolvedAddress = await fetchAddressFromCoords(lat, lng);
-
-        setCoords({
-          lat,
-          lng,
-          accuracy,
-          address: resolvedAddress
-        });
-        setIsGpsLocked(true);
-        setIsGpsLoading(false);
-
-        if (showToast) {
-          setSuccessToast(`📍 GPS Aktif & Terkunci! Akurasi: ±${accuracy}m`);
-          setTimeout(() => setSuccessToast(null), 3500);
-        }
-      },
+      handleGpsSuccess,
       err => {
-        setIsGpsLoading(false);
-        setIsGpsLocked(false);
-        let msg = 'GPS perangkat belum aktif atau izin lokasi ditolak.';
-        if (err.code === 1) {
-          msg = 'Izin lokasi GPS ditolak oleh browser. Wajib mengizinkan akses Lokasi (Allow Location) agar dapat presensi.';
-        } else if (err.code === 2) {
-          msg = 'Sinyal GPS tidak aktif. Pastikan fitur Lokasi (GPS) pada smartphone/perangkat Anda sudah diaktifkan (ON).';
-        } else if (err.code === 3) {
-          msg = 'Waktu pencarian GPS habis (Timeout). Pastikan GPS aktif dan berada di area terbuka.';
+        if (err.code === 2 || err.code === 3) {
+          navigator.geolocation.getCurrentPosition(
+            handleGpsSuccess,
+            handleGpsError,
+            {
+              enableHighAccuracy: false,
+              timeout: 12000,
+              maximumAge: 60000
+            }
+          );
+          return;
         }
-        setGpsError(msg);
+        handleGpsError(err);
       },
       {
         enableHighAccuracy: true,
@@ -1193,6 +1262,8 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
           const dist = calculateDistanceMeters(lat, lng, officeLat, officeLng);
           setRealGeofenceDistance(dist);
           setGpsSource('DEVICE_HARDWARE');
+          setGpsError(null);
+          setIsGpsLoading(false);
           setIsGpsLocked(true);
           setCoords(prev => ({
             ...prev,
@@ -1229,12 +1300,22 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
 
     const now = rtcService.getServerNow();
     const dateStr = now.toLocaleDateString('id-ID', {
+      timeZone: 'Asia/Jakarta',
       weekday: 'long',
       day: 'numeric',
       month: 'short',
       year: 'numeric'
     });
-    const timeStr = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' WIB';
+    const timeStr =
+      now
+        .toLocaleTimeString('id-ID', {
+          timeZone: 'Asia/Jakarta',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false
+        })
+        .replace(/\./g, ':') + ' WIB';
 
     const loginId = currentUser.loginId || (currentUser.id === 'EMP-001' ? 'admin' : currentUser.id);
     const hasNik = Boolean(currentUser.nik && currentUser.nik.trim() && currentUser.nik !== '-' && !currentUser.nik.startsWith('PRIME-'));
@@ -1412,6 +1493,7 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
   // Handle upload from file or smartphone camera
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -1546,11 +1628,16 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
     const lateReasonToUse = effectiveIsLate ? effectiveLateReason : undefined;
 
     const now = rtcService.getServerNow();
-    const timeStr = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    const yyyy = now.getFullYear();
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const dd = String(now.getDate()).padStart(2, '0');
-    const dateStr = `${yyyy}-${mm}-${dd}`;
+    const timeStr = now
+      .toLocaleTimeString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false
+      })
+      .replace(/\./g, ':');
+    const dateStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(now);
 
     // Deteksi sesi absen aktif: Prioritas 1: hari ini.
     // Prioritas 2 (jika mau check-out / belum checkout): open session kemarin/sebelumnya yang belum check-out
@@ -2184,6 +2271,14 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
 
                 {/* Live Camera Viewfinder & Biometrik */}
                 <div className="space-y-3">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="user"
+                    onChange={handleFileUpload}
+                    className="hidden"
+                  />
                   <div className="relative aspect-4/3 w-full bg-slate-950 overflow-hidden flex items-center justify-center rounded-2xl shadow-inner border border-slate-800">
                     {capturedPhoto ? (
                       <div className="relative w-full h-full">
@@ -2213,14 +2308,6 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
                             <p className="text-[11px] text-slate-400 leading-relaxed">
                               Jika memakai aplikasi terpasang (PWA), buka <strong>Pengaturan HP → Aplikasi → Chrome/HRIS → Izin → Kamera (Izinkan)</strong>, atau gunakan kamera HP langsung di bawah.
                             </p>
-                            <input
-                              ref={fileInputRef}
-                              type="file"
-                              accept="image/*"
-                              capture="user"
-                              onChange={handleFileUpload}
-                              className="hidden"
-                            />
                             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                               <button
                                 type="button"
@@ -2270,8 +2357,17 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
                               </div>
                             </div>
 
-                            {/* Flip Camera */}
+                            {/* Flip Camera & Fallback Upload */}
                             <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => fileInputRef.current?.click()}
+                                className="px-2.5 py-1.5 rounded-xl bg-black/60 hover:bg-black/80 text-white backdrop-blur-md border border-white/10 transition-all cursor-pointer shadow-md flex items-center gap-1.5 text-[11px] font-semibold"
+                                title="Kamera HP / Upload Foto"
+                              >
+                                <Upload className="w-3.5 h-3.5" />
+                                <span>Kamera HP / Upload</span>
+                              </button>
                               <button
                                 type="button"
                                 onClick={toggleCameraFlip}

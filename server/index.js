@@ -120,16 +120,20 @@ const MIME_TYPES = {
 };
 
 export function getClientIp(req) {
-  const cfIp = req.headers['cf-connecting-ip'];
-  if (cfIp) return String(cfIp).trim();
-  const xReal = req.headers['x-real-ip'];
-  if (xReal) return String(xReal).trim();
-  const xff = req.headers['x-forwarded-for'];
-  if (xff) {
-    const first = String(xff).split(',')[0].trim();
-    if (first) return first;
+  const remoteAddr = req.socket?.remoteAddress || '';
+  const isTrustedProxy = remoteAddr === '127.0.0.1' || remoteAddr === '::1' || remoteAddr === '::ffff:127.0.0.1';
+  if (isTrustedProxy) {
+    const cfIp = req.headers['cf-connecting-ip'];
+    if (cfIp) return String(cfIp).trim();
+    const xReal = req.headers['x-real-ip'];
+    if (xReal) return String(xReal).trim();
+    const xff = req.headers['x-forwarded-for'];
+    if (xff) {
+      const first = String(xff).split(',')[0].trim();
+      if (first) return first;
+    }
   }
-  return req.socket?.remoteAddress || '127.0.0.1';
+  return remoteAddr || '127.0.0.1';
 }
 
 function safeDecodeURIComponent(value) {
@@ -153,14 +157,18 @@ function isPrivilegedRole(user, allowedRoles = ['admin', 'superuser', 'hr', 'fin
 
 function isSelfIdentity(user, payload) {
   if (!user || !payload) return false;
-  const hasEmpId = Boolean(payload.employeeId);
-  const hasEmpNik = Boolean(payload.employeeNik);
-  if (!hasEmpId && !hasEmpNik) return false;
+  const payloadEmpId = typeof payload.employeeId === 'string' ? payload.employeeId.trim() : payload.employeeId;
+  const payloadEmpNikRaw = typeof payload.employeeNik === 'string' ? payload.employeeNik.trim() : '';
+  const payloadEmpNik = payloadEmpNikRaw === '-' ? '' : payloadEmpNikRaw;
+  const hasEmpId = Boolean(payloadEmpId);
+  const hasEmpNik = Boolean(payloadEmpNik);
+  if (!hasEmpId) return false;
 
   const userEmpId = user.employeeId || user.id;
-  const userNik = user.employee?.nik;
-  const empIdOk = !hasEmpId || payload.employeeId === userEmpId || payload.employeeId === user.id || (userNik && payload.employeeId === userNik);
-  const empNikOk = !hasEmpNik || (userNik && payload.employeeNik === userNik) || payload.employeeNik === userEmpId;
+  const userNikRaw = typeof user.employee?.nik === 'string' ? user.employee.nik.trim() : '';
+  const userNik = userNikRaw === '-' ? '' : userNikRaw;
+  const empIdOk = payloadEmpId === userEmpId || payloadEmpId === user.id || (Boolean(userNik) && String(payloadEmpId).toLowerCase() === userNik.toLowerCase());
+  const empNikOk = !hasEmpNik || (Boolean(userNik) && payloadEmpNik.toLowerCase() === userNik.toLowerCase()) || payloadEmpNik.toLowerCase() === String(userEmpId).toLowerCase();
   return Boolean(empIdOk && empNikOk);
 }
 
@@ -642,13 +650,25 @@ async function triggerBiometricBackgroundScan(attendanceRecord) {
 // IN-MEMORY RATE LIMITER (SLIDING WINDOW PER IP)
 // ==========================================
 const rateLimitStore = new Map();
+const MAX_RATE_LIMIT_ENTRIES = 5000;
 export function checkRateLimit(ip, endpoint, limit = 20, windowMs = 60000) {
   const safeIp = ip || '127.0.0.1';
   const key = `${safeIp}:${endpoint}`;
   const now = Date.now();
   let record = rateLimitStore.get(key);
   if (!record || now - record.startTime > windowMs) {
-    record = { count: 1, startTime: now };
+    if (!record && rateLimitStore.size >= MAX_RATE_LIMIT_ENTRIES) {
+      for (const [k, v] of rateLimitStore.entries()) {
+        if (now - v.startTime > (v.windowMs || 300000)) {
+          rateLimitStore.delete(k);
+        }
+      }
+      if (rateLimitStore.size >= MAX_RATE_LIMIT_ENTRIES) {
+        const oldestKey = rateLimitStore.keys().next().value;
+        if (oldestKey !== undefined) rateLimitStore.delete(oldestKey);
+      }
+    }
+    record = { count: 1, startTime: now, windowMs };
     rateLimitStore.set(key, record);
     return { allowed: true, remaining: limit - 1 };
   }
@@ -813,7 +833,7 @@ const server = http.createServer(async (req, res) => {
       // 0. Auth Routes
       if (cleanUrl === '/api/auth/login' && method === 'POST') {
         const clientIp = getClientIp(req);
-        const rateCheck = checkRateLimit(clientIp, 'auth_login', 12, 60000);
+        const rateCheck = checkRateLimit(clientIp, 'auth_login', 30, 60000);
         if (!rateCheck.allowed) {
           return sendJson(429, { success: false, error: `Terlalu banyak percobaan masuk. Mohon tunggu ${rateCheck.retryAfter} detik.` });
         }
@@ -1394,14 +1414,14 @@ const server = http.createServer(async (req, res) => {
       // 6. Save Attendance with Server RTC Time Lock & Instant Broadcast (Authenticated)
       if (cleanUrl === '/api/attendance' && method === 'POST') {
         const clientIp = getClientIp(req);
-        const rateCheck = checkRateLimit(clientIp, 'attendance_submit', 30, 60000);
-        if (!rateCheck.allowed) {
-          return sendJson(429, { success: false, error: `Batas pengiriman presensi tercapai. Mohon tunggu ${rateCheck.retryAfter} detik.` });
-        }
         const token = getAuthToken();
         const user = token ? getCurrentUserFromToken(token) : null;
         if (!user) {
           return sendJson(401, { success: false, error: 'Unauthorized: Sesi tidak valid atau telah berakhir. Silakan login kembali.' });
+        }
+        const rateCheck = checkRateLimit(String(user.id), 'attendance_submit', 30, 60000);
+        if (!rateCheck.allowed) {
+          return sendJson(429, { success: false, error: `Batas pengiriman presensi tercapai. Mohon tunggu ${rateCheck.retryAfter} detik.` });
         }
         try {
           const body = await readBody();
@@ -1886,19 +1906,15 @@ const server = http.createServer(async (req, res) => {
         const sysRole = String(user?.systemRole || '').toLowerCase();
         const uRole = String(user?.role || '').toLowerCase();
         const isPrivileged = ['admin', 'superuser', 'hr'].includes(sysRole) || uRole.includes('director') || uRole.includes('hr');
-        const isSelf = Boolean(
-          (user.employeeId && user.employeeId === body?.id) ||
-          (user.id && user.id === body?.id) ||
-          (user.username && body?.loginId === user.username) ||
-          (user.username && body?.nik === user.username) ||
-          (user.employee && user.employee.nik && body?.nik && user.employee.nik === body.nik) ||
-          (user.email && body?.email && user.email.toLowerCase() === body.email.toLowerCase())
-        );
+        const userEmpId = String(user.employeeId || '').trim();
+        const targetId = String(body?.id || body?.employeeId || '').trim();
+        const isSelf = Boolean(userEmpId && (!targetId || targetId === userEmpId) && (!body?.loginId || body.loginId === user.username));
         if (!isPrivileged && !isSelf) {
           return sendJson(403, { success: false, error: 'Forbidden: Anda hanya berwenang memperbarui profil akun Anda sendiri' });
         }
+        const profilePayload = !isPrivileged ? { ...body, id: userEmpId, employeeId: userEmpId } : body;
         const clientIp = getClientIp(req);
-        const result = updateUserProfile(body, { ...user, clientIp });
+        const result = updateUserProfile(profilePayload, { ...user, clientIp });
         if (result.success && result.employee) {
           broadcastRealtimeEvent('EMPLOYEE_SAVED', result.employee);
         }
@@ -1916,19 +1932,16 @@ const server = http.createServer(async (req, res) => {
         const sysRole = String(user?.systemRole || '').toLowerCase();
         const uRole = String(user?.role || '').toLowerCase();
         const isPrivileged = ['admin', 'superuser', 'hr', 'finance'].includes(sysRole) || uRole.includes('director') || uRole.includes('hr') || uRole.includes('finance');
-        const isSelf = Boolean(
-          (user.employeeId && user.employeeId === body?.id) ||
-          (user.id && user.id === body?.id) ||
-          (user.username && body?.loginId === user.username) ||
-          (user.username && body?.nik === user.username) ||
-          (user.employee && user.employee.nik && body?.nik && user.employee.nik === body.nik) ||
-          (user.email && body?.email && user.email.toLowerCase() === body.email.toLowerCase())
-        );
+        const userEmpId = String(user.employeeId || '').trim();
+        const targetId = String(body?.id || '').trim();
+        const isSelf = Boolean(userEmpId && targetId && targetId === userEmpId);
         if (!isPrivileged && !isSelf) {
           return sendJson(403, { success: false, error: 'Forbidden: Hak akses Admin, HR, Finance, atau Superuser diperlukan' });
         }
         const clientIp = getClientIp(req);
-        const result = saveEmployee(body, { ...user, clientIp });
+        const result = isPrivileged
+          ? saveEmployee(body, { ...user, clientIp })
+          : updateUserProfile({ ...body, id: userEmpId, employeeId: userEmpId }, { ...user, clientIp });
         if (!result || result.success === false) {
           return sendJson(400, result || { success: false, error: 'Gagal menyimpan data karyawan' });
         }

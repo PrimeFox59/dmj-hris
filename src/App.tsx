@@ -2090,6 +2090,7 @@ export function App() {
             employees={employees}
             salaryRules={salaryRules}
             attendanceHistory={attendances}
+            approvals={approvals}
             onSubmitAttendance={handleAttendanceSubmit}
             onNavigateToTab={handleNavigateToTab}
             realDetectedIp={realDetectedIp}

@@ -182,34 +182,48 @@ export const QuickAttendancePublicPortal: React.FC<QuickAttendancePublicPortalPr
     setIsGpsLoading(true);
     setGpsError(null);
 
-    navigator.geolocation.getCurrentPosition(
-      pos => {
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        const accuracy = Math.round(pos.coords.accuracy) || 5;
+    const handleKioskGpsSuccess = (pos: GeolocationPosition) => {
+      const lat = Number(pos.coords.latitude.toFixed(6));
+      const lng = Number(pos.coords.longitude.toFixed(6));
+      const accuracy = Math.round(pos.coords.accuracy) || 5;
 
-        setGpsLocation({
-          lat,
-          lng,
-          accuracy,
-          address: 'Lokasi Terdeteksi GPS Perangkat'
-        });
-        setIsGpsLocked(true);
-        setIsGpsLoading(false);
-        setGpsError(null);
-      },
+      setGpsLocation({
+        lat,
+        lng,
+        accuracy,
+        address: 'Lokasi Terdeteksi GPS Perangkat'
+      });
+      setIsGpsLocked(true);
+      setIsGpsLoading(false);
+      setGpsError(null);
+    };
+
+    const handleKioskGpsError = (err: GeolocationPositionError) => {
+      setIsGpsLocked(false);
+      setIsGpsLoading(false);
+      let msg = 'GPS perangkat belum aktif atau izin lokasi ditolak.';
+      if (err.code === 1) {
+        msg = 'Izin lokasi GPS ditolak oleh browser. Wajib izinkan akses Lokasi (Allow Location) agar dapat presensi kiosk.';
+      } else if (err.code === 2) {
+        msg = 'Sinyal GPS tidak aktif. Pastikan fitur Lokasi (GPS) pada smartphone/tablet sudah diaktifkan (ON).';
+      } else if (err.code === 3) {
+        msg = 'Waktu pencarian GPS habis (Timeout). Pastikan GPS aktif dan berada di area terbuka.';
+      }
+      setGpsError(msg);
+    };
+
+    navigator.geolocation.getCurrentPosition(
+      handleKioskGpsSuccess,
       err => {
-        setIsGpsLocked(false);
-        setIsGpsLoading(false);
-        let msg = 'GPS perangkat belum aktif atau izin lokasi ditolak.';
-        if (err.code === 1) {
-          msg = 'Izin lokasi GPS ditolak oleh browser. Wajib izinkan akses Lokasi (Allow Location) agar dapat presensi kiosk.';
-        } else if (err.code === 2) {
-          msg = 'Sinyal GPS tidak aktif. Pastikan fitur Lokasi (GPS) pada smartphone/tablet sudah diaktifkan (ON).';
-        } else if (err.code === 3) {
-          msg = 'Waktu pencarian GPS habis (Timeout). Pastikan GPS aktif dan berada di area terbuka.';
+        if (err.code === 2 || err.code === 3) {
+          navigator.geolocation.getCurrentPosition(
+            handleKioskGpsSuccess,
+            handleKioskGpsError,
+            { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 }
+          );
+          return;
         }
-        setGpsError(msg);
+        handleKioskGpsError(err);
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
