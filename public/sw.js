@@ -1,5 +1,5 @@
 // DMJ HRIS — High Performance Progressive Web App (PWA) Service Worker
-const SW_VERSION = '2026.11.16-v6';
+const SW_VERSION = '2026.12.05-v7';
 const CACHE_NAME = `prime-hris-core-${SW_VERSION}`;
 
 // Core assets to pre-cache on install for instant native boot
@@ -94,7 +94,7 @@ self.addEventListener('fetch', (event) => {
   // 4. HTML Navigation Requests (App Shell): Network-First with fallback to index.html
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .then((networkRes) => {
           const resClone = networkRes.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put('/', resClone)).catch(() => {});

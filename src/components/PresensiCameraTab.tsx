@@ -1806,16 +1806,20 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
 
     try {
       const attRes = await Promise.resolve(onSubmitAttendance(newRecord));
-      if (attRes && attRes.earlyReturnInfo && attRes.earlyReturnInfo.detected) {
+      if (!attRes || attRes.success !== true || !attRes.record?.id) {
+        throw new Error(attRes?.error || 'Server tidak mengonfirmasi penyimpanan presensi ke database.');
+      }
+      const confirmedRecord: AttendanceRecord = { ...newRecord, ...attRes.record };
+      if (attRes.earlyReturnInfo && attRes.earlyReturnInfo.detected) {
         setEarlyReturnNotice(attRes.earlyReturnInfo);
       } else {
         setEarlyReturnNotice(null);
       }
       playSuccessChime();
-      setSubmittedRecord(newRecord);
+      setSubmittedRecord(confirmedRecord);
       setIsSuccessModalOpen(true);
       setIsAttendanceModalOpen(false);
-      setSuccessToast(`Presensi ${isCheckIn ? 'Masuk' : 'Pulang'} berhasil dicatat! Status: ${newRecord.status}`);
+      setSuccessToast(`Presensi ${isCheckIn ? 'Masuk' : 'Pulang'} berhasil dicatat! Status: ${confirmedRecord.status}`);
       setTimeout(() => setSuccessToast(null), 4000);
 
       stopCamera();

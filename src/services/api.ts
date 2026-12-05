@@ -311,6 +311,9 @@ export const api = {
       throw new Error(errData?.error || `Gagal menyimpan presensi ke server: ${res.statusText}`);
     }
     const data = await res.json();
+    if (!data || data.success !== true || !data.record?.id) {
+      throw new Error(data?.error || 'Respons server tidak valid: presensi belum tersimpan di database.');
+    }
     if (data?.record) {
       data.record = api.normalizeAttendanceUrls(data.record);
     }
@@ -712,7 +715,11 @@ export const api = {
       } catch (e) {}
       throw new Error(`Gagal mengirim presensi kiosk: ${errMsg || `Status ${res.status}`}`);
     }
-    return res.json();
+    const data = await res.json();
+    if (!data || data.success !== true || !data.record?.id) {
+      throw new Error(data?.error || 'Respons server tidak valid: presensi kiosk belum tersimpan di database.');
+    }
+    return data;
   },
 
   // 14. WhatsApp Baileys Gateway & Logs
