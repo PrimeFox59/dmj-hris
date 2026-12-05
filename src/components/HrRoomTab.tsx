@@ -728,6 +728,9 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
     const totalStaff = filteredEmployeePerformance.length;
     if (totalStaff === 0) {
       return {
+        totalStaff: 0,
+        totalAttendedDays: 0,
+        totalOnTimeDays: 0,
         avgAttendanceRate: 0,
         avgComplianceRate: 0,
         totalLateIncidents: 0,
@@ -741,6 +744,8 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
       };
     }
 
+    let attendedDays = 0;
+    let onTimeDays = 0;
     let attSum = 0;
     let compSum = 0;
     let lateIncidents = 0;
@@ -753,6 +758,8 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
     let biometricAlerts = 0;
 
     filteredEmployeePerformance.forEach(item => {
+      attendedDays += item.attendedDays;
+      onTimeDays += item.onTimeDays;
       attSum += item.attendanceRate;
       compSum += item.onTimeComplianceRate;
       lateIncidents += item.lateCount;
@@ -766,6 +773,9 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
     });
 
     return {
+      totalStaff,
+      totalAttendedDays: attendedDays,
+      totalOnTimeDays: onTimeDays,
       avgAttendanceRate: Math.round(attSum / totalStaff),
       avgComplianceRate: Math.round(compSum / totalStaff),
       totalLateIncidents: lateIncidents,
@@ -1280,107 +1290,199 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
          ===================================================================== */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
         {/* KPI 1: Rata-Rata Kehadiran */}
-        <div className="bg-white/95 backdrop-blur-md rounded-2xl p-4.5 border border-slate-200/90 border-t-4 border-t-emerald-500 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between group">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500 font-mono-code uppercase tracking-wider">Rata Kehadiran</span>
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200/60 text-emerald-600 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <CheckCircle2 className="w-4 h-4" />
+        <div className="bg-white/95 backdrop-blur-md rounded-2xl p-4 border border-slate-200/90 border-t-4 border-t-emerald-500 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-2.5 group">
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-slate-500 font-mono-code uppercase tracking-wider">Rata Kehadiran</span>
+              <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200/60 text-emerald-600 flex items-center justify-center group-hover:scale-110 transition-transform">
+                <CheckCircle2 className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-2">
+              <div className="text-2xl font-black text-slate-900 font-mono-code">
+                {summaryMetrics.avgAttendanceRate}%
+              </div>
+              <p className="text-[10px] text-slate-500 mt-0.5 font-medium">
+                {workingDaysInRange.length} hari kerja dalam rentang
+              </p>
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-black text-slate-900 font-mono-code">
-              {summaryMetrics.avgAttendanceRate}%
+          <div className="pt-2.5 border-t border-slate-100 space-y-1.5">
+            <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-emerald-500 rounded-full transition-all duration-500"
+                style={{ width: `${Math.min(100, Math.max(0, summaryMetrics.avgAttendanceRate))}%` }}
+              />
             </div>
-            <p className="text-[10px] text-slate-500 mt-1 font-medium">
-              {workingDaysInRange.length} hari kerja dalam rentang
-            </p>
+            <div className="grid grid-cols-2 gap-1.5 text-center">
+              <div className="bg-emerald-50/80 border border-emerald-200/60 text-emerald-800 rounded-lg px-1.5 py-1 text-[10px] font-bold font-mono-code truncate">
+                Hadir: {summaryMetrics.totalAttendedDays} hr
+              </div>
+              <div className="bg-slate-50 border border-slate-200/70 text-slate-700 rounded-lg px-1.5 py-1 text-[10px] font-bold font-mono-code truncate">
+                Aktif: {summaryMetrics.totalStaff} org
+              </div>
+            </div>
           </div>
         </div>
 
         {/* KPI 2: Kepatuhan Tepat Waktu */}
-        <div className="bg-white/95 backdrop-blur-md rounded-2xl p-4.5 border border-slate-200/90 border-t-4 border-t-[#FF6B00] shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between group">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500 font-mono-code uppercase tracking-wider">Kepatuhan Waktu</span>
-            <div className="w-8 h-8 rounded-xl bg-orange-50 border border-orange-200/60 text-[#FF6B00] flex items-center justify-center group-hover:scale-110 transition-transform">
-              <TrendingUp className="w-4 h-4" />
+        <div className="bg-white/95 backdrop-blur-md rounded-2xl p-4 border border-slate-200/90 border-t-4 border-t-[#FF6B00] shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-2.5 group">
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-slate-500 font-mono-code uppercase tracking-wider">Kepatuhan Waktu</span>
+              <div className="w-8 h-8 rounded-xl bg-orange-50 border border-orange-200/60 text-[#FF6B00] flex items-center justify-center group-hover:scale-110 transition-transform">
+                <TrendingUp className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-2">
+              <div className="text-2xl font-black text-[#FF6B00] font-mono-code">
+                {summaryMetrics.avgComplianceRate}%
+              </div>
+              <p className="text-[10px] text-slate-500 mt-0.5 font-medium">
+                Presensi masuk sebelum cutoff
+              </p>
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-black text-[#FF6B00] font-mono-code">
-              {summaryMetrics.avgComplianceRate}%
+          <div className="pt-2.5 border-t border-slate-100 space-y-1.5">
+            <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#FF6B00] rounded-full transition-all duration-500"
+                style={{ width: `${Math.min(100, Math.max(0, summaryMetrics.avgComplianceRate))}%` }}
+              />
             </div>
-            <p className="text-[10px] text-slate-500 mt-1 font-medium">
-              Presensi masuk sebelum cutoff
-            </p>
+            <div className="grid grid-cols-2 gap-1.5 text-center">
+              <div className="bg-emerald-50/80 border border-emerald-200/60 text-emerald-800 rounded-lg px-1.5 py-1 text-[10px] font-bold font-mono-code truncate">
+                Tepat: {summaryMetrics.totalOnTimeDays}
+              </div>
+              <div className="bg-orange-50/80 border border-orange-200/60 text-[#CC5500] rounded-lg px-1.5 py-1 text-[10px] font-bold font-mono-code truncate">
+                Telat: {summaryMetrics.totalLateIncidents}
+              </div>
+            </div>
           </div>
         </div>
 
         {/* KPI 3: Kasus Terlambat */}
-        <div className="bg-white/95 backdrop-blur-md rounded-2xl p-4.5 border border-slate-200/90 border-t-4 border-t-amber-500 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between group">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500 font-mono-code uppercase tracking-wider">Total Terlambat</span>
-            <div className="w-8 h-8 rounded-xl bg-amber-50 border border-amber-200/60 text-amber-600 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Clock className="w-4 h-4" />
+        <div className="bg-white/95 backdrop-blur-md rounded-2xl p-4 border border-slate-200/90 border-t-4 border-t-amber-500 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-2.5 group">
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-slate-500 font-mono-code uppercase tracking-wider">Total Terlambat</span>
+              <div className="w-8 h-8 rounded-xl bg-amber-50 border border-amber-200/60 text-amber-600 flex items-center justify-center group-hover:scale-110 transition-transform">
+                <Clock className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-2">
+              <div className="text-2xl font-black text-amber-600 font-mono-code">
+                {summaryMetrics.totalLateIncidents} <span className="text-xs font-normal text-slate-500">kali</span>
+              </div>
+              <p className="text-[10px] text-amber-700 font-semibold mt-0.5">
+                Akumulasi {summaryMetrics.totalLateMinutes} menit
+              </p>
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-black text-amber-600 font-mono-code">
-              {summaryMetrics.totalLateIncidents} <span className="text-xs font-normal text-slate-500">kali</span>
-            </div>
-            <p className="text-[10px] text-amber-700 font-semibold mt-1">
-              Akumulasi {summaryMetrics.totalLateMinutes} menit
-            </p>
-          </div>
+          {(() => {
+            const avgLateMins = summaryMetrics.totalLateIncidents > 0
+              ? Math.round(summaryMetrics.totalLateMinutes / summaryMetrics.totalLateIncidents)
+              : 0;
+            const lateRatio = summaryMetrics.totalAttendedDays > 0
+              ? Math.min(100, Math.max(0, Math.round((summaryMetrics.totalLateIncidents / summaryMetrics.totalAttendedDays) * 100)))
+              : 0;
+            return (
+              <div className="pt-2.5 border-t border-slate-100 space-y-1.5">
+                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-amber-500 rounded-full transition-all duration-500"
+                    style={{ width: `${lateRatio}%` }}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-center">
+                  <div className="bg-amber-50/80 border border-amber-200/60 text-amber-800 rounded-lg px-1.5 py-1 text-[10px] font-bold font-mono-code truncate">
+                    Rata2: {avgLateMins} mnt
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200/70 text-slate-700 rounded-lg px-1.5 py-1 text-[10px] font-bold font-mono-code truncate">
+                    Rasio: {lateRatio}%
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         {/* KPI 4: Alpa / Tidak Hadir */}
-        <div className="bg-white/95 backdrop-blur-md rounded-2xl p-4.5 border border-slate-200/90 border-t-4 border-t-rose-500 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between group">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500 font-mono-code uppercase tracking-wider">Alpa / Tanpa Izin</span>
-            <div className="w-8 h-8 rounded-xl bg-rose-50 border border-rose-200/60 text-rose-600 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <UserX className="w-4 h-4" />
+        <div className="bg-white/95 backdrop-blur-md rounded-2xl p-4 border border-slate-200/90 border-t-4 border-t-rose-500 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-2.5 group">
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-slate-500 font-mono-code uppercase tracking-wider">Alpa / Tanpa Izin</span>
+              <div className="w-8 h-8 rounded-xl bg-rose-50 border border-rose-200/60 text-rose-600 flex items-center justify-center group-hover:scale-110 transition-transform">
+                <UserX className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-2">
+              <div className="text-2xl font-black text-rose-600 font-mono-code">
+                {summaryMetrics.totalAbsentDays} <span className="text-xs font-normal text-slate-500">hari</span>
+              </div>
+              <p className="text-[10px] text-rose-700 font-semibold mt-0.5">
+                Tanpa tiket cuti/izin resmi
+              </p>
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-black text-rose-600 font-mono-code">
-              {summaryMetrics.totalAbsentDays} <span className="text-xs font-normal text-slate-500">hari</span>
+          <div className="pt-2.5 border-t border-slate-100 grid grid-cols-3 gap-1.5 text-center">
+            <div className="bg-amber-50/80 border border-amber-200/60 rounded-lg px-1.5 py-1">
+              <div className="text-[9px] font-bold text-amber-700 uppercase">Sakit</div>
+              <div className="text-xs font-black text-amber-800 font-mono-code">{summaryMetrics.totalSickDays}</div>
             </div>
-            <p className="text-[10px] text-rose-700 font-semibold mt-1">
-              Tanpa tiket cuti/izin resmi
-            </p>
-            <div className="mt-2.5 pt-2 border-t border-slate-100 grid grid-cols-3 gap-1.5 text-center">
-              <div className="bg-amber-50/80 border border-amber-200/60 rounded-lg px-1.5 py-1">
-                <div className="text-[9px] font-bold text-amber-700 uppercase">Sakit</div>
-                <div className="text-xs font-black text-amber-800 font-mono-code">{summaryMetrics.totalSickDays}</div>
-              </div>
-              <div className="bg-sky-50/80 border border-sky-200/60 rounded-lg px-1.5 py-1">
-                <div className="text-[9px] font-bold text-sky-700 uppercase">Izin</div>
-                <div className="text-xs font-black text-sky-800 font-mono-code">{summaryMetrics.totalPermitDays}</div>
-              </div>
-              <div className="bg-emerald-50/80 border border-emerald-200/60 rounded-lg px-1.5 py-1">
-                <div className="text-[9px] font-bold text-emerald-700 uppercase">Cuti</div>
-                <div className="text-xs font-black text-emerald-800 font-mono-code">{summaryMetrics.totalCutiDays}</div>
-              </div>
+            <div className="bg-sky-50/80 border border-sky-200/60 rounded-lg px-1.5 py-1">
+              <div className="text-[9px] font-bold text-sky-700 uppercase">Izin</div>
+              <div className="text-xs font-black text-sky-800 font-mono-code">{summaryMetrics.totalPermitDays}</div>
+            </div>
+            <div className="bg-emerald-50/80 border border-emerald-200/60 rounded-lg px-1.5 py-1">
+              <div className="text-[9px] font-bold text-emerald-700 uppercase">Cuti</div>
+              <div className="text-xs font-black text-emerald-800 font-mono-code">{summaryMetrics.totalCutiDays}</div>
             </div>
           </div>
         </div>
 
         {/* KPI 5: Pelanggaran Geofence & Biometrik */}
-        <div className="bg-white/95 backdrop-blur-md rounded-2xl p-4.5 border border-slate-200/90 border-t-4 border-t-purple-500 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between col-span-2 sm:col-span-1 group">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500 font-mono-code uppercase tracking-wider">Integritas Audit</span>
-            <div className="w-8 h-8 rounded-xl bg-purple-50 border border-purple-200/60 text-purple-600 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <ShieldAlert className="w-4 h-4" />
+        <div className="bg-white/95 backdrop-blur-md rounded-2xl p-4 border border-slate-200/90 border-t-4 border-t-purple-500 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-2.5 col-span-2 sm:col-span-1 group">
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-slate-500 font-mono-code uppercase tracking-wider">Integritas Audit</span>
+              <div className="w-8 h-8 rounded-xl bg-purple-50 border border-purple-200/60 text-purple-600 flex items-center justify-center group-hover:scale-110 transition-transform">
+                <ShieldAlert className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-2">
+              <div className="text-2xl font-black text-purple-700 font-mono-code">
+                {summaryMetrics.totalGeofenceViolations + summaryMetrics.totalBiometricAlerts}
+              </div>
+              <p className="text-[10px] text-slate-500 mt-0.5 font-medium">
+                Anomali lokasi &amp; biometrik
+              </p>
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-black text-purple-700 font-mono-code">
-              {summaryMetrics.totalGeofenceViolations + summaryMetrics.totalBiometricAlerts}
-            </div>
-            <p className="text-[10px] text-slate-500 mt-1 font-medium">
-              {summaryMetrics.totalGeofenceViolations} luar area • {summaryMetrics.totalBiometricAlerts} bio alert
-            </p>
-          </div>
+          {(() => {
+            const totalViolations = summaryMetrics.totalGeofenceViolations + summaryMetrics.totalBiometricAlerts;
+            const violationRatio = summaryMetrics.totalAttendedDays > 0
+              ? Math.min(100, Math.max(0, Math.round((totalViolations / summaryMetrics.totalAttendedDays) * 100)))
+              : (totalViolations > 0 ? 100 : 0);
+            return (
+              <div className="pt-2.5 border-t border-slate-100 space-y-1.5">
+                <div className="w-full h-1.5 bg-purple-100/70 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-purple-500 rounded-full transition-all duration-500"
+                    style={{ width: `${violationRatio}%` }}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-center">
+                  <div className="bg-purple-50/80 border border-purple-200/60 text-purple-800 rounded-lg px-1.5 py-1 text-[10px] font-bold font-mono-code truncate">
+                    Luar Area: {summaryMetrics.totalGeofenceViolations}
+                  </div>
+                  <div className="bg-rose-50/80 border border-rose-200/60 text-rose-800 rounded-lg px-1.5 py-1 text-[10px] font-bold font-mono-code truncate">
+                    Bio Alert: {summaryMetrics.totalBiometricAlerts}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </div>
 
