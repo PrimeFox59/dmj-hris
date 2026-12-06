@@ -499,6 +499,16 @@ try {
       metadata TEXT,
       sent_at TEXT DEFAULT CURRENT_TIMESTAMP
     );
+
+    CREATE TABLE IF NOT EXISTS uat_signoffs (
+      id TEXT PRIMARY KEY,
+      bypass_approved INTEGER DEFAULT 0,
+      checked_ids_json TEXT,
+      final_decision TEXT,
+      signed_by TEXT,
+      notes TEXT,
+      updated_at TEXT
+    );
   `);
 
   // Schema migration & purge synthetic opt-in rows in wa_opt_ins
@@ -6369,6 +6379,77 @@ export function importAttendancesBatch(rows, mode = 'replace', operatorUser = nu
       errors
     }
   };
+}
+
+// =============================================================================
+// UAT CHECKLIST & SIGN-OFF PERSISTENCE (HR MANAGER)
+// =============================================================================
+export function getUatSignoff(docId = 'PX/DMJ-HRIS/UAT/2026/001-FINAL') {
+  const db = getDatabase();
+  const row = db.prepare('SELECT * FROM uat_signoffs WHERE id = ?;').get(docId);
+  if (!row) {
+    return {
+      id: docId,
+      bypassApproved: false,
+      checkedIds: [],
+      finalDecision: '',
+      signedBy: '',
+      notes: '',
+      updatedAt: null
+    };
+  }
+  let checkedIds = [];
+  try {
+    checkedIds = JSON.parse(row.checked_ids_json || '[]');
+  } catch {
+    checkedIds = [];
+  }
+  return {
+    id: row.id,
+    bypassApproved: Boolean(row.bypass_approved),
+    checkedIds: Array.isArray(checkedIds) ? checkedIds : [],
+    finalDecision: row.final_decision || '',
+    signedBy: row.signed_by || '',
+    notes: row.notes || '',
+    updatedAt: row.updated_at || null
+  };
+}
+
+export function saveUatSignoff(payload = {}, user = null) {
+  const db = getDatabase();
+  const docId = String(payload.id || 'PX/DMJ-HRIS/UAT/2026/001-FINAL');
+  const bypassApproved = payload.bypassApproved ? 1 : 0;
+  const checkedIds = Array.isArray(payload.checkedIds) ? payload.checkedIds.map(String) : [];
+  const finalDecision = String(payload.finalDecision || '');
+  const signedBy = String(payload.signedBy || user?.name || user?.username || 'HR Manager');
+  const notes = String(payload.notes || '');
+  const now = new Date().toISOString();
+
+  db.prepare(`
+    INSERT INTO uat_signoffs (id, bypass_approved, checked_ids_json, final_decision, signed_by, notes, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      bypass_approved = excluded.bypass_approved,
+      checked_ids_json = excluded.checked_ids_json,
+      final_decision = excluded.final_decision,
+      signed_by = excluded.signed_by,
+      notes = excluded.notes,
+      updated_at = excluded.updated_at;
+  `).run(docId, bypassApproved, JSON.stringify(checkedIds), finalDecision, signedBy, notes, now);
+
+  addAuditLog({
+    action: 'UAT_SIGNOFF_SAVED',
+    entity: 'uat_signoffs',
+    entityId: docId,
+    userName: signedBy,
+    userLoginId: user?.username || 'hr',
+    userRole: user?.systemRole || user?.role || 'hr',
+    module: 'UAT',
+    status: 'SUCCESS',
+    details: `UAT Sign-off disimpan (${bypassApproved ? 'BYPASS ALL' : `${checkedIds.length} item PASS`}, Keputusan: ${finalDecision || 'Belum dipilih'}) oleh ${signedBy}.`
+  });
+
+  return getUatSignoff(docId);
 }
 
 

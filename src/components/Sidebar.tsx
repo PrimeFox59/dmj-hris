@@ -203,6 +203,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           desc: 'Log rekaman kronologis aktivitas sistem, autentikasi, presensi & perubahan data',
           icon: History,
           badge: null
+        },
+        {
+          id: 'invoice',
+          title: 'INVOICE & UAT RESMI',
+          desc: 'Invoice digital resmi Termin I (50%), UAT Checklist & pengesahan HR Manager',
+          icon: FileSpreadsheet,
+          badge: null
         }
       ];
     }

@@ -960,5 +960,40 @@ export const api = {
       throw new Error(errorMsg);
     }
     return data || { success: true };
+  },
+
+  // 16. UAT Checklist & Sign-Off (HR Manager Only)
+  async getUatSignoff(): Promise<{
+    success: boolean;
+    signoff: {
+      id: string;
+      bypassApproved: boolean;
+      checkedIds: string[];
+      finalDecision: string;
+      signedBy: string;
+      notes: string;
+      updatedAt: string | null;
+    };
+  }> {
+    const res = await fetch('/api/uat-signoff', { headers: api.getAuthHeaders() });
+    if (!res.ok) throw new Error(`Gagal memuat status UAT: ${res.statusText}`);
+    return res.json();
+  },
+
+  async saveUatSignoff(payload: {
+    bypassApproved: boolean;
+    checkedIds: string[];
+    finalDecision: string;
+    signedBy?: string;
+    notes?: string;
+  }): Promise<{ success: boolean; signoff: any }> {
+    const res = await fetch('/api/uat-signoff', {
+      method: 'POST',
+      headers: api.getAuthHeaders(),
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(data?.error || `Gagal menyimpan pengesahan UAT: ${res.statusText}`);
+    return data;
   }
 };

@@ -2310,7 +2310,12 @@ export function App() {
         )}
 
         {activeTab === 'invoice' && (
-          <InvoiceTab onNavigateToTab={handleNavigateToTab} />
+          <InvoiceTab
+            onNavigateToTab={handleNavigateToTab}
+            currentUser={currentUser}
+            systemRole={userSystemRole}
+            showToast={showLiveToast}
+          />
         )}
       </main>
 

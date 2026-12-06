@@ -16,14 +16,27 @@ import {
   ExternalLink,
   CreditCard,
   Layers,
-  ChevronRight
+  ChevronRight,
+  ClipboardCheck
 } from 'lucide-react';
+import { Employee, SystemRole } from '../types';
+import { UatPlanSection } from './UatPlanSection';
 
 interface InvoiceTabProps {
   onNavigateToTab?: (tab: string) => void;
+  currentUser?: Employee | null;
+  systemRole?: SystemRole;
+  showToast?: (msg: string, type?: 'success' | 'warn' | 'info') => void;
 }
 
-export const InvoiceTab: React.FC<InvoiceTabProps> = ({ onNavigateToTab }) => {
+export const InvoiceTab: React.FC<InvoiceTabProps> = ({
+  onNavigateToTab,
+  currentUser,
+  systemRole,
+  showToast
+}) => {
+  const isHrManagerUser = systemRole === 'hr' || systemRole === 'admin' || currentUser?.role === 'HR_Manager';
+  const [activeSubTab, setActiveSubTab] = useState<'invoice' | 'uat'>('invoice');
   const [copiedBank, setCopiedBank] = useState(false);
   const [qrCodeUrl, setQrCodeUrl] = useState<string>('');
 
@@ -52,6 +65,47 @@ export const InvoiceTab: React.FC<InvoiceTabProps> = ({ onNavigateToTab }) => {
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-12">
+      {/* Sub-Tab Menu Khusus HR Manager (Invoice Resmi | UAT & Pengesahan) */}
+      {isHrManagerUser && (
+        <div className="flex items-center gap-2 bg-white p-1.5 rounded-xl border border-slate-200/90 shadow-xs w-fit no-print">
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('invoice')}
+            className={`px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+              activeSubTab === 'invoice'
+                ? 'bg-[#18345E] text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Invoice Resmi</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('uat')}
+            className={`px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+              activeSubTab === 'uat'
+                ? 'bg-[#18345E] text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <ClipboardCheck className="w-3.5 h-3.5" />
+            <span>UAT &amp; Pengesahan (PT DMJ)</span>
+            <span className={`px-1.5 py-0.5 text-[9px] uppercase rounded font-black ${
+              activeSubTab === 'uat'
+                ? 'bg-emerald-400/20 text-emerald-200'
+                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+            }`}>
+              FINAL
+            </span>
+          </button>
+        </div>
+      )}
+
+      {isHrManagerUser && activeSubTab === 'uat' ? (
+        <UatPlanSection currentUser={currentUser} showToast={showToast} />
+      ) : (
+      <>
       {/* Top Action Bar */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs no-print">
         <div className="flex items-center gap-3">
@@ -319,6 +373,8 @@ export const InvoiceTab: React.FC<InvoiceTabProps> = ({ onNavigateToTab }) => {
           </div>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 };

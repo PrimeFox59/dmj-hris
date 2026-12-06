@@ -61,6 +61,8 @@ import {
   getEmployeeProjectSchedule,
   updateUserProfile,
   generateBiometricProof,
+  getUatSignoff,
+  saveUatSignoff,
   closeDatabase
 } from './db.js';
 import {
@@ -2029,6 +2031,31 @@ const server = http.createServer(async (req, res) => {
         const result = saveSalaryRules(body);
         broadcastRealtimeEvent('SALARY_RULES_UPDATED', body);
         return sendJson(200, result);
+      }
+
+      // 10a. UAT Checklist & Sign-Off (Hanya HR Manager)
+      if (cleanUrl === '/api/uat-signoff' && method === 'GET') {
+        const token = getAuthToken();
+        const user = getCurrentUserFromToken(token);
+        const isHr = Boolean(user && (['hr', 'admin'].includes(user.systemRole) || user.role === 'HR_Manager'));
+        if (!isHr) {
+          return sendJson(403, { success: false, error: 'Forbidden: Hanya HR Manager yang dapat mengakses modul UAT' });
+        }
+        const signoff = getUatSignoff();
+        return sendJson(200, { success: true, signoff });
+      }
+
+      if (cleanUrl === '/api/uat-signoff' && (method === 'POST' || method === 'PUT')) {
+        const token = getAuthToken();
+        const user = getCurrentUserFromToken(token);
+        const isHr = Boolean(user && (['hr', 'admin'].includes(user.systemRole) || user.role === 'HR_Manager'));
+        if (!isHr) {
+          return sendJson(403, { success: false, error: 'Forbidden: Hanya HR Manager yang dapat menyimpan pengesahan UAT' });
+        }
+        const body = await readBody();
+        const signoff = saveUatSignoff(body, user);
+        broadcastRealtimeEvent('UAT_SIGNOFF_UPDATED', signoff);
+        return sendJson(200, { success: true, signoff });
       }
 
       // 10b. Work Calendar & Annual Cut-Off Settings
