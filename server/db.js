@@ -1030,16 +1030,13 @@ export function getAllData(targetUser = null) {
   const rawEmpNik = String(targetUser?.nik || targetUser?.employee?.nik || '').trim();
   const userEmpNik = rawEmpNik && rawEmpNik !== '-' ? rawEmpNik : '';
   const userEmpName = (targetUser?.employee?.name || targetUser?.name || targetUser?.username || '').toLowerCase().trim();
-  const userPos = (targetUser?.employee?.position || targetUser?.position || '').toLowerCase();
-  const userRole = (targetUser?.role || '').toLowerCase();
 
   let isPmOrAdmin = false;
   let managedProjectIds = [];
   if (isStaff && userEmpId) {
     managedProjectIds = projects.filter(p => {
       const isPm = p.projectManagerId === userEmpId ||
-                   (p.projectManagerName && userEmpName && p.projectManagerName.toLowerCase().trim() === userEmpName) ||
-                   userPos.includes('project manager') || userPos.includes('site manager') || userRole.includes('pm') || userRole.includes('project_manager');
+                   (p.projectManagerName && userEmpName && p.projectManagerName.toLowerCase().trim() === userEmpName);
       const isPAdmin = (Array.isArray(p.projectAdminIds) && p.projectAdminIds.includes(userEmpId)) ||
                        (Array.isArray(p.projectAdminNames) && userEmpName && p.projectAdminNames.some(n => n.toLowerCase().trim() === userEmpName));
       return isPm || isPAdmin;
@@ -3035,7 +3032,11 @@ export function saveEmployee(emp, operatorUser = null) {
     )
   );
 
-  if (operatorUser && (!operatorIsFinance || !operatorIsHR)) {
+  if (operatorUser && !operatorIsSuper && emp.id === 'EMP-001') {
+    throw new Error('Forbidden: Hanya Superuser yang dapat mengubah data akun utama EMP-001');
+  }
+
+  if (operatorUser && !operatorIsSuper) {
     const existing = db.prepare('SELECT role, department, position, assignedProjectId, baseSalary, fixedAllowance, dailyAllowance, leaveQuota, usedLeave, data_json FROM employees WHERE id = ?;').get(emp.id);
     if (existing) {
       let ex = {};
@@ -3066,6 +3067,20 @@ export function saveEmployee(emp, operatorUser = null) {
         } else {
           delete emp.notes;
         }
+      }
+
+      // Non-Superuser privilege escalation safeguard: preserve privileged roles & block superuser assignment
+      const existingSysRole = ex.systemRole || 'staff';
+      const requestedSysRole = emp.systemRole === 'admin' ? 'hr' : (emp.systemRole || 'staff');
+      if (requestedSysRole === 'superuser' || emp.role === 'Director' || existingSysRole === 'superuser' || existingSysRole === 'finance' || !operatorIsHR) {
+        emp.systemRole = existingSysRole;
+        emp.role = ex.role || existing.role || 'Employee';
+      }
+    } else {
+      // Creating new employee as non-superuser: block superuser/finance escalation
+      if (emp.systemRole === 'superuser' || emp.role === 'Director' || !operatorIsHR || emp.systemRole === 'finance') {
+        emp.systemRole = 'staff';
+        emp.role = 'Employee';
       }
     }
   }

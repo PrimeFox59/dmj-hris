@@ -179,9 +179,6 @@ function isProjectManagerForEmployee(user, targetEmployeeId) {
   if (!user || !targetEmployeeId) return false;
   const userEmpId = user.employeeId || user.id;
   const userName = (user.employee?.name || user.name || user.username || '').toLowerCase().trim();
-  const userPos = (user.employee?.position || user.position || '').toLowerCase();
-  const userRole = (user.role || '').toLowerCase();
-  const hasPmTitle = userPos.includes('project manager') || userPos.includes('site manager') || userRole.includes('pm') || userRole.includes('project_manager');
 
   try {
     const db = getDatabase();
@@ -196,7 +193,7 @@ function isProjectManagerForEmployee(user, targetEmployeeId) {
         (p.projectManagerName && userName && p.projectManagerName.toLowerCase().trim() === userName);
       const isPAdmin = (Array.isArray(p.projectAdminIds) && p.projectAdminIds.includes(userEmpId)) ||
         (Array.isArray(p.projectAdminNames) && userName && p.projectAdminNames.some(n => n.toLowerCase().trim() === userName));
-      if (isPm || isPAdmin || hasPmTitle) return true;
+      if (isPm || isPAdmin) return true;
     }
   } catch (e) {}
   return false;
@@ -1335,14 +1332,11 @@ const server = http.createServer(async (req, res) => {
         if (user && user.systemRole === 'staff' && user.employeeId) {
           const userEmpId = user.employeeId || user.id;
           const userEmpName = (user.employee?.name || user.name || user.username || '').toLowerCase().trim();
-          const userPos = (user.employee?.position || user.position || '').toLowerCase();
-          const userRole = (user.role || '').toLowerCase();
 
           // Check if user is a PM or Project Admin of any project
           const managedProjectIds = (data.projects || []).filter(p => {
             const isPm = p.projectManagerId === userEmpId ||
-                         (p.projectManagerName && userEmpName && p.projectManagerName.toLowerCase().trim() === userEmpName) ||
-                         userPos.includes('project manager') || userPos.includes('site manager') || userRole.includes('pm') || userRole.includes('project_manager');
+                         (p.projectManagerName && userEmpName && p.projectManagerName.toLowerCase().trim() === userEmpName);
             const isPAdmin = (Array.isArray(p.projectAdminIds) && p.projectAdminIds.includes(userEmpId)) ||
                              (Array.isArray(p.projectAdminNames) && userEmpName && p.projectAdminNames.some(n => n.toLowerCase().trim() === userEmpName));
             return isPm || isPAdmin;
@@ -1768,8 +1762,7 @@ const server = http.createServer(async (req, res) => {
 
         if (isPmStage) {
           const isPm = (item.projectManagerId && item.projectManagerId === userEmpId) ||
-                       (item.projectManagerName && userName && item.projectManagerName.toLowerCase().trim() === userName) ||
-                       userPos.includes('project manager') || userPos.includes('site manager') || userRole.includes('pm');
+                       (item.projectManagerName && userName && item.projectManagerName.toLowerCase().trim() === userName);
           const isPAdmin = (Array.isArray(item.projectAdminIds) && item.projectAdminIds.includes(userEmpId)) ||
                            (Array.isArray(item.projectAdminNames) && userName && item.projectAdminNames.some(n => n.toLowerCase().trim() === userName));
           if (!isSuperuser && !isPm && !isPAdmin) {
@@ -1984,17 +1977,22 @@ const server = http.createServer(async (req, res) => {
         const isPrivileged = ['admin', 'superuser', 'hr'].includes(user.systemRole) || user.role === 'Director';
         const userEmpId = user.employeeId || user.id;
         const userName = (user.employee?.name || user.name || user.username || '').toLowerCase().trim();
-        const userPos = (user.employee?.position || user.position || '').toLowerCase();
-        const userRole = (user.role || '').toLowerCase();
 
-        const isPmOrAdmin = isPrivileged ||
-          userPos.includes('project manager') ||
-          userPos.includes('site manager') ||
-          userRole.includes('pm') ||
-          body?.projectManagerId === userEmpId ||
-          (body?.projectManagerName && userName && body.projectManagerName.toLowerCase().trim() === userName) ||
-          (Array.isArray(body?.projectAdminIds) && body.projectAdminIds.includes(userEmpId)) ||
-          (Array.isArray(body?.projectAdminNames) && userName && body.projectAdminNames.some(n => n.toLowerCase().trim() === userName));
+        // Authorize against existing project record in SQLite (not request body)
+        let existingProj = null;
+        if (body?.id) {
+          try {
+            const row = getDatabase().prepare('SELECT data_json FROM projects WHERE id = ? LIMIT 1;').get(String(body.id));
+            if (row?.data_json) existingProj = JSON.parse(row.data_json);
+          } catch (e) {}
+        }
+
+        const isPmOrAdmin = isPrivileged || (existingProj ? (
+          existingProj.projectManagerId === userEmpId ||
+          (existingProj.projectManagerName && userName && existingProj.projectManagerName.toLowerCase().trim() === userName) ||
+          (Array.isArray(existingProj.projectAdminIds) && existingProj.projectAdminIds.includes(userEmpId)) ||
+          (Array.isArray(existingProj.projectAdminNames) && userName && existingProj.projectAdminNames.some(n => n.toLowerCase().trim() === userName))
+        ) : false);
 
         if (!isPmOrAdmin) {
           return sendJson(403, { success: false, error: 'Forbidden: Hak akses Manajemen Proyek, HR, atau Admin diperlukan' });
