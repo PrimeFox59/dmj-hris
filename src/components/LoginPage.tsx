@@ -255,16 +255,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenKios
           return;
         }
 
-        if (localRes.matched && localRes.employee && localRes.score >= 70) {
+        if (localRes.matched && localRes.employee && localRes.score >= 70 && faceVideoRef.current) {
+          const capCanvas = document.createElement('canvas');
+          capCanvas.width = 320;
+          capCanvas.height = 240;
+          const capCtx = capCanvas.getContext('2d');
+          if (!capCtx) return;
+          capCtx.drawImage(faceVideoRef.current, 0, 0, 320, 240);
+          const imageB64 = capCanvas.toDataURL('image/jpeg', 0.65);
+
           const resp = await fetch('/api/auth/biometric-verify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              localVerified: true,
-              employeeId: localRes.employee.id,
-              score: localRes.score,
-              matchedPose: localRes.matchedPose || 'front'
-            })
+            body: JSON.stringify({ image: imageB64 })
           }).then(r => r.json()).catch(() => null);
 
           if (!resp || !resp.matched || !resp.employee) {

@@ -699,7 +699,7 @@ export const api = {
   },
 
   // 13. Public Kiosk Attendance Submission (Tanpa Login)
-  async submitPublicAttendance(record: AttendanceRecord): Promise<{ success: boolean; record: AttendanceRecord }> {
+  async submitPublicAttendance(record: AttendanceRecord & { proofToken?: string }): Promise<{ success: boolean; record: AttendanceRecord }> {
     const res = await fetch('/api/public-attendance', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

@@ -3996,13 +3996,14 @@ export function changeUserPassword(userId, oldPassword, newPassword, clientIp = 
   const user = db.prepare('SELECT * FROM user_accounts WHERE id = ?;').get(userId);
   if (!user) return { success: false, error: 'User tidak ditemukan' };
 
-  if (oldPassword) {
-    const isValid = verifyPassword(oldPassword, user.password_hash, user.salt);
-    if (!isValid) return { success: false, error: 'Password lama salah' };
+  if (!oldPassword || typeof oldPassword !== 'string') {
+    return { success: false, error: 'Password lama wajib diisi' };
   }
+  const isValid = verifyPassword(oldPassword, user.password_hash, user.salt);
+  if (!isValid) return { success: false, error: 'Password lama salah' };
 
-  if (!newPassword || newPassword.length < 3) {
-    return { success: false, error: 'Password baru minimal 3 karakter' };
+  if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 8) {
+    return { success: false, error: 'Password baru minimal 8 karakter' };
   }
 
   const { hash, salt } = hashPassword(newPassword);

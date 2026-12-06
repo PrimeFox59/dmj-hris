@@ -61,6 +61,7 @@ import {
   getEmployeeProjectSchedule,
   updateUserProfile,
   generateBiometricProof,
+  verifyBiometricProof,
   getUatSignoff,
   saveUatSignoff,
   closeDatabase
@@ -989,41 +990,10 @@ const server = http.createServer(async (req, res) => {
           return sendJson(429, { success: false, error: `Batas verifikasi presensi wajah tercapai. Silakan coba lagi dalam ${rateCheck.retryAfter} detik.` });
         }
         const body = await readBody();
-        const { image, localVerified, employeeId: localEmployeeId, score: localScore, matchedPose: localPose } = body || {};
-
-        // 100% Local POCO Biometric Verification (Browser-side Face Mesh + 128D Descriptor)
-        if (localVerified && localEmployeeId && Number(localScore) >= 70) {
-          const proofToken = generateBiometricProof(localEmployeeId, Number(localScore));
-          const authResult = authenticateByBiometric(localEmployeeId, {
-            matchScore: Number(localScore),
-            matchedPose: localPose || 'front',
-            proofToken
-          });
-
-          if (!authResult.success || !authResult.token || !authResult.user) {
-            return sendJson(200, {
-              success: false,
-              matched: false,
-              status: 'AUTH_FAILED',
-              score: Number(localScore),
-              message: authResult.error || 'Akun karyawan tidak aktif atau belum terdaftar di sistem'
-            });
-          }
-
-          return sendJson(200, {
-            success: true,
-            matched: true,
-            status: 'MATCHED',
-            score: Number(localScore),
-            employee: authResult.user?.employee || authResult.employee,
-            user: authResult.user,
-            token: authResult.token,
-            proofToken
-          });
-        }
+        const { image } = body || {};
 
         if (!image) {
-          return sendJson(400, { success: false, error: 'image base64 diperlukan' });
+          return sendJson(400, { success: false, error: 'image base64 diperlukan untuk verifikasi wajah server' });
         }
 
         try {
@@ -1513,6 +1483,16 @@ const server = http.createServer(async (req, res) => {
           if (!targetEmp || targetEmp.status === 'INACTIVE') {
             return sendJson(404, { success: false, error: 'Karyawan tidak ditemukan atau status sudah tidak aktif' });
           }
+
+          // Enforce server-issued biometric proofToken bound to target employee
+          const proofCheck = verifyBiometricProof(body?.proofToken);
+          if (!proofCheck.valid || String(proofCheck.payload?.employeeId || '') !== String(targetEmp.id)) {
+            return sendJson(401, {
+              success: false,
+              error: 'Unauthorized: Bukti verifikasi biometrik server (proofToken) tidak valid atau kedaluwarsa'
+            });
+          }
+
           const serverNow = new Date();
           const serverWibTime = serverNow.toLocaleTimeString('id-ID', {
             timeZone: 'Asia/Jakarta',
@@ -1523,12 +1503,15 @@ const server = http.createServer(async (req, res) => {
           }).replace(/\./g, ':');
           const serverDate = serverNow.toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
 
-          // Enforce Server RTC Authoritative Time
+          // Enforce Server RTC Authoritative Date & Time (prevent client backdating)
+          body.employeeId = targetEmp.id;
+          body.employeeNik = targetEmp.nik;
+          body.date = serverDate;
           body.serverVerifiedTime = serverWibTime;
           body.serverVerifiedDate = serverDate;
           body.serverTimeMs = serverNow.getTime();
-          if (body.checkInTime) body.checkInTime = body.checkInTime.replace(/\./g, ':');
-          if (body.checkOutTime) body.checkOutTime = body.checkOutTime.replace(/\./g, ':');
+          if (body.checkInTime || body.attendanceType === 'CHECK_IN') body.checkInTime = serverWibTime;
+          if (body.checkOutTime || body.attendanceType === 'CHECK_OUT') body.checkOutTime = serverWibTime;
 
           body.ipAddress = clientIp;
           body.skipAuditLog = true;

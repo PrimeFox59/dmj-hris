@@ -71,6 +71,7 @@ export const QuickAttendancePublicPortal: React.FC<QuickAttendancePublicPortalPr
   const [pendingEmployee, setPendingEmployee] = useState<any | null>(null);
   const [pendingPhoto, setPendingPhoto] = useState<string | null>(null);
   const [pendingScore, setPendingScore] = useState<number>(0);
+  const [pendingProofToken, setPendingProofToken] = useState<string>('');
 
   // Geolocation States: GPS WAJIB AKTIF (Kiosk menuntut koordinat riil perangkat)
   const [gpsLocation, setGpsLocation] = useState<{
@@ -605,12 +606,13 @@ export const QuickAttendancePublicPortal: React.FC<QuickAttendancePublicPortalPr
               stopCamera();
               if (isInsideRadius) {
                 // Di dalam area -> langsung simpan datanya!
-                executeAttendanceSubmit(emp, watermarked, resp.score, 'Presensi Otomatis Kiosk Wajah');
+                executeAttendanceSubmit(emp, watermarked, resp.score, 'Presensi Otomatis Kiosk Wajah', resp.proofToken || '');
               } else {
                 // Di luar area -> kunci data & biarkan user mengisi alasannya terlebih dahulu!
                 setPendingEmployee(emp);
                 setPendingPhoto(watermarked);
                 setPendingScore(resp.score);
+                setPendingProofToken(resp.proofToken || '');
                 setKioskStep('OUTSIDE_RADIUS_NOTE');
                 isAutoRecordingRef.current = false;
               }
@@ -638,7 +640,8 @@ export const QuickAttendancePublicPortal: React.FC<QuickAttendancePublicPortalPr
     emp: any,
     photoData: string,
     matchScore: number,
-    customNote: string = ''
+    customNote: string = '',
+    proofToken: string = ''
   ) => {
     try {
       if (!isGpsLocked || !gpsLocation.lat || !gpsLocation.lng) {
@@ -761,7 +764,10 @@ export const QuickAttendancePublicPortal: React.FC<QuickAttendancePublicPortalPr
         } : existingToday?.checkOutBiometric
       };
 
-      const res = await api.submitPublicAttendance(record as AttendanceRecord);
+      const res = await api.submitPublicAttendance({
+        ...(record as AttendanceRecord),
+        proofToken
+      });
       setSubmittedRecord((res && res.record) || (record as AttendanceRecord));
       setKioskStep('SUCCESS');
 
@@ -806,6 +812,7 @@ export const QuickAttendancePublicPortal: React.FC<QuickAttendancePublicPortalPr
     setPendingEmployee(null);
     setPendingPhoto(null);
     setPendingScore(0);
+    setPendingProofToken('');
     setDetectionScore(0);
     setIsFaceDetected(false);
     isAutoRecordingRef.current = false;
@@ -1293,7 +1300,8 @@ export const QuickAttendancePublicPortal: React.FC<QuickAttendancePublicPortalPr
                         pendingEmployee,
                         pendingPhoto,
                         pendingScore,
-                        notesInput.trim()
+                        notesInput.trim(),
+                        pendingProofToken
                       );
                     }
                   }}
