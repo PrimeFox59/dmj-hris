@@ -35,7 +35,12 @@ export const InvoiceTab: React.FC<InvoiceTabProps> = ({
   systemRole,
   showToast
 }) => {
-  const isHrManagerUser = systemRole === 'hr' || systemRole === 'admin' || currentUser?.role === 'HR_Manager';
+  const canAccessUatTab =
+    systemRole === 'hr' ||
+    systemRole === 'admin' ||
+    systemRole === 'superuser' ||
+    currentUser?.role === 'HR_Manager' ||
+    currentUser?.role === 'Director';
   const [activeSubTab, setActiveSubTab] = useState<'invoice' | 'uat'>('invoice');
   const [copiedBank, setCopiedBank] = useState(false);
   const [qrCodeUrl, setQrCodeUrl] = useState<string>('');
@@ -65,8 +70,8 @@ export const InvoiceTab: React.FC<InvoiceTabProps> = ({
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-12">
-      {/* Sub-Tab Menu Khusus HR Manager (Invoice Resmi | UAT & Pengesahan) */}
-      {isHrManagerUser && (
+      {/* Sub-Tab Menu Khusus HR Manager & Superuser (Invoice Resmi | UAT & Pengesahan) */}
+      {canAccessUatTab && (
         <div className="flex items-center gap-2 bg-white p-1.5 rounded-xl border border-slate-200/90 shadow-xs w-fit no-print">
           <button
             type="button"
@@ -102,7 +107,7 @@ export const InvoiceTab: React.FC<InvoiceTabProps> = ({
         </div>
       )}
 
-      {isHrManagerUser && activeSubTab === 'uat' ? (
+      {canAccessUatTab && activeSubTab === 'uat' ? (
         <UatPlanSection currentUser={currentUser} showToast={showToast} />
       ) : (
       <>

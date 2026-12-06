@@ -2033,13 +2033,13 @@ const server = http.createServer(async (req, res) => {
         return sendJson(200, result);
       }
 
-      // 10a. UAT Checklist & Sign-Off (Hanya HR Manager)
+      // 10a. UAT Checklist & Sign-Off (HR Manager & Superuser)
       if (cleanUrl === '/api/uat-signoff' && method === 'GET') {
         const token = getAuthToken();
         const user = getCurrentUserFromToken(token);
-        const isHr = Boolean(user && (['hr', 'admin'].includes(user.systemRole) || user.role === 'HR_Manager'));
-        if (!isHr) {
-          return sendJson(403, { success: false, error: 'Forbidden: Hanya HR Manager yang dapat mengakses modul UAT' });
+        const canAccessUat = Boolean(user && (['hr', 'admin', 'superuser'].includes(user.systemRole) || ['HR_Manager', 'Director'].includes(user.role)));
+        if (!canAccessUat) {
+          return sendJson(403, { success: false, error: 'Forbidden: Hanya HR Manager atau Superuser yang dapat mengakses modul UAT' });
         }
         const signoff = getUatSignoff();
         return sendJson(200, { success: true, signoff });
@@ -2048,9 +2048,9 @@ const server = http.createServer(async (req, res) => {
       if (cleanUrl === '/api/uat-signoff' && (method === 'POST' || method === 'PUT')) {
         const token = getAuthToken();
         const user = getCurrentUserFromToken(token);
-        const isHr = Boolean(user && (['hr', 'admin'].includes(user.systemRole) || user.role === 'HR_Manager'));
-        if (!isHr) {
-          return sendJson(403, { success: false, error: 'Forbidden: Hanya HR Manager yang dapat menyimpan pengesahan UAT' });
+        const canAccessUat = Boolean(user && (['hr', 'admin', 'superuser'].includes(user.systemRole) || ['HR_Manager', 'Director'].includes(user.role)));
+        if (!canAccessUat) {
+          return sendJson(403, { success: false, error: 'Forbidden: Hanya HR Manager atau Superuser yang dapat menyimpan pengesahan UAT' });
         }
         const body = await readBody();
         const signoff = saveUatSignoff(body, user);
