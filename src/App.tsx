@@ -2313,6 +2313,7 @@ export function App() {
           <InvoiceTab
             onNavigateToTab={handleNavigateToTab}
             currentUser={currentUser}
+            authUsername={authUser?.username}
             systemRole={userSystemRole}
             showToast={showLiveToast}
           />

@@ -25,6 +25,7 @@ import { UatPlanSection } from './UatPlanSection';
 interface InvoiceTabProps {
   onNavigateToTab?: (tab: string) => void;
   currentUser?: Employee | null;
+  authUsername?: string;
   systemRole?: SystemRole;
   showToast?: (msg: string, type?: 'success' | 'warn' | 'info') => void;
 }
@@ -32,6 +33,7 @@ interface InvoiceTabProps {
 export const InvoiceTab: React.FC<InvoiceTabProps> = ({
   onNavigateToTab,
   currentUser,
+  authUsername,
   systemRole,
   showToast
 }) => {
@@ -108,7 +110,7 @@ export const InvoiceTab: React.FC<InvoiceTabProps> = ({
       )}
 
       {canAccessUatTab && activeSubTab === 'uat' ? (
-        <UatPlanSection currentUser={currentUser} showToast={showToast} />
+        <UatPlanSection currentUser={currentUser} authUsername={authUsername} showToast={showToast} />
       ) : (
       <>
       {/* Top Action Bar */}

@@ -118,10 +118,12 @@ const LOCAL_STORAGE_KEY = 'prime_hris_uat_signoff_v1';
 
 interface UatPlanSectionProps {
   currentUser?: Employee | null;
+  authUsername?: string;
   showToast?: (msg: string, type?: 'success' | 'warn' | 'info') => void;
 }
 
-export const UatPlanSection: React.FC<UatPlanSectionProps> = ({ currentUser, showToast }) => {
+export const UatPlanSection: React.FC<UatPlanSectionProps> = ({ currentUser, authUsername, showToast }) => {
+  const canEditUat = String(authUsername || currentUser?.loginId || '').toLowerCase().trim() === 'd013';
   const [bypassApproved, setBypassApproved] = useState<boolean>(false);
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
@@ -169,17 +171,22 @@ export const UatPlanSection: React.FC<UatPlanSectionProps> = ({ currentUser, sho
   }, [bypassApproved, checkedIds]);
 
   const toggleItem = (id: string) => {
-    if (bypassApproved) return;
+    if (!canEditUat || bypassApproved) return;
     setCheckedIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
   };
 
   const handleToggleBypass = (checked: boolean) => {
+    if (!canEditUat) return;
     setBypassApproved(checked);
   };
 
   const isAllCleared = bypassApproved || checkedIds.length === ALL_UAT_IDS.length;
 
   const handleSave = async () => {
+    if (!canEditUat) {
+      showToast?.('Pengisian & penyimpanan UAT hanya diizinkan untuk User ID d013.', 'warn');
+      return;
+    }
     setIsSaving(true);
     const autoDecision = bypassApproved
       ? 'DISETUJUI LANGSUNG (BYPASS UAT)'
@@ -244,17 +251,25 @@ export const UatPlanSection: React.FC<UatPlanSectionProps> = ({ currentUser, sho
               <Printer className="w-3.5 h-3.5" />
               <span>Cetak PDF</span>
             </button>
-            <button
-              onClick={handleSave}
-              disabled={isSaving}
-              className="px-4 py-2.5 text-xs font-bold text-white bg-[#18345E] hover:bg-[#283C5A] disabled:opacity-60 rounded-xl shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>{isSaving ? 'Menyimpan...' : 'Simpan UAT'}</span>
-            </button>
+            {canEditUat && (
+              <button
+                onClick={handleSave}
+                disabled={isSaving}
+                className="px-4 py-2.5 text-xs font-bold text-white bg-[#18345E] hover:bg-[#283C5A] disabled:opacity-60 rounded-xl shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{isSaving ? 'Menyimpan...' : 'Simpan UAT'}</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
+
+      {!canEditUat && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 font-medium">
+          Mode Lihat Saja (Read-Only): Pengisian &amp; penyimpanan checklist UAT hanya diizinkan untuk User ID <span className="font-mono-code font-bold text-[#18345E]">d013</span>.
+        </div>
+      )}
 
       {/* Kotak Bypass / Langsung Setujui Semua di Halaman Awal */}
       <div className={`rounded-2xl border-2 p-5 transition-all ${
@@ -268,8 +283,9 @@ export const UatPlanSection: React.FC<UatPlanSectionProps> = ({ currentUser, sho
               id="uat-bypass-checkbox"
               type="checkbox"
               checked={bypassApproved}
+              disabled={!canEditUat}
               onChange={e => handleToggleBypass(e.target.checked)}
-              className="w-5 h-5 accent-emerald-600 rounded cursor-pointer"
+              className="w-5 h-5 accent-emerald-600 rounded cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
             />
           </div>
           <label htmlFor="uat-bypass-checkbox" className="flex-1 cursor-pointer select-none">
@@ -338,7 +354,7 @@ export const UatPlanSection: React.FC<UatPlanSectionProps> = ({ currentUser, sho
                             key={item.id}
                             onClick={() => toggleItem(item.id)}
                             className={`transition-colors ${
-                              bypassApproved ? 'bg-emerald-50/30' : 'hover:bg-slate-50/90 cursor-pointer'
+                              !canEditUat || bypassApproved ? 'bg-emerald-50/20' : 'hover:bg-slate-50/90 cursor-pointer'
                             }`}
                           >
                             <td className="py-3 px-3 font-mono-code font-bold text-[#18345E] align-top">{item.id}</td>
@@ -354,7 +370,7 @@ export const UatPlanSection: React.FC<UatPlanSectionProps> = ({ currentUser, sho
                                 <input
                                   type="checkbox"
                                   checked={isChecked}
-                                  disabled={bypassApproved}
+                                  disabled={!canEditUat || bypassApproved}
                                   onChange={() => {}}
                                   className="w-3.5 h-3.5 accent-emerald-600"
                                 />
@@ -392,14 +408,16 @@ export const UatPlanSection: React.FC<UatPlanSectionProps> = ({ currentUser, sho
             )}
           </div>
         </div>
-        <button
-          onClick={handleSave}
-          disabled={isSaving}
-          className="px-5 py-2 text-xs font-bold text-white bg-[#18345E] hover:bg-[#283C5A] disabled:opacity-60 rounded-xl shadow-sm transition-all flex items-center gap-2 cursor-pointer no-print"
-        >
-          <CheckCircle2 className="w-4 h-4" />
-          <span>{isSaving ? 'Menyimpan...' : 'Simpan UAT'}</span>
-        </button>
+        {canEditUat && (
+          <button
+            onClick={handleSave}
+            disabled={isSaving}
+            className="px-5 py-2 text-xs font-bold text-white bg-[#18345E] hover:bg-[#283C5A] disabled:opacity-60 rounded-xl shadow-sm transition-all flex items-center gap-2 cursor-pointer no-print"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            <span>{isSaving ? 'Menyimpan...' : 'Simpan UAT'}</span>
+          </button>
+        )}
       </div>
     </div>
   );

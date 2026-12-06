@@ -2048,9 +2048,9 @@ const server = http.createServer(async (req, res) => {
       if (cleanUrl === '/api/uat-signoff' && (method === 'POST' || method === 'PUT')) {
         const token = getAuthToken();
         const user = getCurrentUserFromToken(token);
-        const canAccessUat = Boolean(user && (['hr', 'admin', 'superuser'].includes(user.systemRole) || ['HR_Manager', 'Director'].includes(user.role)));
-        if (!canAccessUat) {
-          return sendJson(403, { success: false, error: 'Forbidden: Hanya HR Manager atau Superuser yang dapat menyimpan pengesahan UAT' });
+        const loginIdentifier = String(user?.username || user?.employee?.loginId || '').toLowerCase().trim();
+        if (!user || loginIdentifier !== 'd013') {
+          return sendJson(403, { success: false, error: 'Forbidden: Pengisian & penyimpanan UAT hanya diizinkan untuk User ID d013' });
         }
         const body = await readBody();
         const signoff = saveUatSignoff(body, user);
