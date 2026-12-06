@@ -70,7 +70,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   const isApprovalsActive = activeTab === 'approvals';
   const isProjectsActive = activeTab === 'projects';
   const isPayrollActive = activeTab === 'payroll';
-  const isSecondaryActive = isDrawerOpen || ['users', 'audit', 'proposal'].includes(activeTab);
+  const isSecondaryActive = isDrawerOpen || ['users', 'audit'].includes(activeTab);
 
   const handleTabClick = (tabId: string) => {
     onSelectTab(tabId);
@@ -336,27 +336,6 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                     </button>
                   )}
 
-                  {/* Tab: Proposal & Spek Sistem */}
-                  <button
-                    onClick={() => handleTabClick('proposal')}
-                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
-                      activeTab === 'proposal'
-                        ? 'bg-orange-50 border-orange-300 shadow-xs'
-                        : 'bg-slate-50/70 hover:bg-slate-100 border-slate-200/80'
-                    }`}
-                  >
-                    <div className="w-8 h-8 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center mb-2">
-                      <FileText className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold text-slate-900 leading-tight">
-                        Proposal & Spek
-                      </p>
-                      <p className="text-[10px] text-slate-500 mt-0.5 line-clamp-1">
-                        Dokumen implementasi
-                      </p>
-                    </div>
-                  </button>
                 </div>
               </div>
 

@@ -206,8 +206,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         },
         {
           id: 'invoice',
-          title: 'INVOICE & UAT RESMI',
-          desc: 'Invoice digital resmi Termin I (50%), UAT Checklist & pengesahan HR Manager',
+          title: 'UAT & PENGESAHAN',
+          desc: 'UAT Checklist & pengesahan Go-Live DMJ HRIS (User ID d013)',
           icon: FileSpreadsheet,
           badge: null
         }
@@ -284,13 +284,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           title: 'AUDIT TRAIL & LOG',
           desc: 'Log rekaman transaksi finansial, perubahan data gaji & aktivitas sistem',
           icon: History,
-          badge: null
-        },
-        {
-          id: 'invoice',
-          title: 'INVOICE & TAGIHAN RESMI',
-          desc: 'Invoice digital resmi Termin I (50%) proyek DMJ HRIS PT DMJ & verifikasi QR',
-          icon: FileSpreadsheet,
           badge: null
         }
       ];
@@ -377,8 +370,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         },
         {
           id: 'invoice',
-          title: 'INVOICE & TAGIHAN RESMI',
-          desc: 'Invoice digital resmi Termin I (50%) proyek DMJ HRIS PT DMJ & verifikasi QR',
+          title: 'UAT & PENGESAHAN',
+          desc: 'UAT Checklist & pengesahan Go-Live DMJ HRIS (PT DMJ)',
           icon: FileSpreadsheet,
           badge: null
         }

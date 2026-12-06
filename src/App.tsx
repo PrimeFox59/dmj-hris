@@ -10,7 +10,6 @@ import { ApprovalHubTab } from './components/ApprovalHubTab';
 import { EmployeeManagementTab } from './components/EmployeeManagementTab';
 import { SalaryRulesTab } from './components/SalaryRulesTab';
 import { PayrollTab } from './components/PayrollTab';
-import { CommercialProposalTab } from './components/CommercialProposalTab';
 import { InvoiceTab } from './components/InvoiceTab';
 import { UserPerformanceTab } from './components/UserPerformanceTab';
 import { NotificationApprovalModal } from './components/NotificationApprovalModal';
@@ -1999,7 +1998,6 @@ export function App() {
               { id: 'projects', label: 'Biaya Proyek' },
               { id: 'approvals', label: 'Approval SDM' },
               { id: 'database_mgmt', label: 'Database' },
-              { id: 'invoice', label: 'Invoice' },
               { id: 'attendance', label: 'Rekap Presensi' },
               { id: 'audit', label: 'Audit Log' }
             ]
@@ -2013,6 +2011,7 @@ export function App() {
               { id: 'projects', label: 'Proyek & Site' },
               { id: 'users', label: 'Karyawan' },
               ...(canAccessDatabase ? [{ id: 'database_mgmt', label: 'Database' }] : []),
+              { id: 'invoice', label: 'UAT & Pengesahan' },
               { id: 'audit', label: 'Audit Log' }
             ]
           : userSystemRole === 'superuser'
@@ -2025,7 +2024,7 @@ export function App() {
               { id: 'users', label: 'Karyawan' },
               { id: 'payroll', label: 'Payroll' },
               { id: 'database_mgmt', label: 'Database' },
-              { id: 'invoice', label: 'Invoice' },
+              { id: 'invoice', label: 'UAT & Pengesahan' },
               { id: 'audit', label: 'Audit Log' }
             ]
           : [
@@ -2305,10 +2304,6 @@ export function App() {
           />
         )}
 
-        {activeTab === 'proposal' && (
-          <CommercialProposalTab />
-        )}
-
         {activeTab === 'invoice' && (
           <InvoiceTab
             onNavigateToTab={handleNavigateToTab}
@@ -2327,20 +2322,6 @@ export function App() {
         </p>
         <p className="text-[10px] text-slate-400 mt-1 flex items-center justify-center gap-3">
           <span>PT Dwi Martha Jaya • Enterprise HRIS Platform</span>
-          <span></span>
-          <button
-            onClick={() => handleNavigateToTab('proposal')}
-            className="text-[#FF6B00] hover:underline cursor-pointer"
-          >
-            Spesifikasi & Proposal Sistem
-          </button>
-          <span></span>
-          <button
-            onClick={() => handleNavigateToTab('invoice')}
-            className="text-[#18345E] font-bold hover:underline cursor-pointer"
-          >
-            Invoice Digital (Termin 1)
-          </button>
         </p>
       </footer>
 
