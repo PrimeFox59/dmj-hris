@@ -2176,27 +2176,29 @@ export function saveAttendance(record) {
     ? (record.mode === 'DINAS_LUAR' ? 'CHECKOUT_DINAS_LUAR' : 'CHECKOUT_PULANG')
     : (record.mode === 'DINAS_LUAR' ? 'CHECKIN_DINAS_LUAR' : 'CHECKIN_WFO');
 
-  addAuditLog({
-    action: attAction,
-    entity: 'attendances',
-    entityId: targetId,
-    userName: record.employeeName,
-    userNik: record.employeeNik,
-    userRole: 'staff',
-    module: 'ATTENDANCE',
-    ipAddress: record.ipAddress || '103.31.205.218',
-    status: record.isLate && !isCheckOut ? 'WARNING' : 'SUCCESS',
-    details: isCheckOut
-      ? `Presensi Pulang (Check-Out) ${record.mode || 'WFO'} ${record.employeeName} (${record.employeeNik}) berhasil dicatat pada ${finalCheckOut}.`
-      : `Presensi Masuk (Check-In) ${record.mode || 'WFO'} ${record.employeeName} (${record.employeeNik}) berhasil dicatat. Status: ${finalStatus}, Terlambat: ${finalLateMinutes} menit.`,
-    metadata: {
-      location: record.location,
-      checkInTime: finalCheckIn,
-      checkOutTime: finalCheckOut,
-      networkAudit: record.networkAudit,
-      hasPhoto: Boolean(record.photoUrl)
-    }
-  });
+  if (!record?.skipAuditLog) {
+    addAuditLog({
+      action: attAction,
+      entity: 'attendances',
+      entityId: targetId,
+      userName: record.employeeName,
+      userNik: record.employeeNik,
+      userRole: 'staff',
+      module: 'ATTENDANCE',
+      ipAddress: record.ipAddress || '103.31.205.218',
+      status: record.isLate && !isCheckOut ? 'WARNING' : 'SUCCESS',
+      details: isCheckOut
+        ? `Presensi Pulang (Check-Out) ${record.mode || 'WFO'} ${record.employeeName} (${record.employeeNik}) berhasil dicatat pada ${finalCheckOut}.`
+        : `Presensi Masuk (Check-In) ${record.mode || 'WFO'} ${record.employeeName} (${record.employeeNik}) berhasil dicatat. Status: ${finalStatus}, Terlambat: ${finalLateMinutes} menit.`,
+      metadata: {
+        location: record.location,
+        checkInTime: finalCheckIn,
+        checkOutTime: finalCheckOut,
+        networkAudit: record.networkAudit,
+        hasPhoto: Boolean(record.photoUrl)
+      }
+    });
+  }
 
   // Early Return from Leave Interruption Handler
   // Jika karyawan kembali aktif presensi sebelum cuti 9 hari selesai, tiket cuti ditutup otomatis
@@ -4730,6 +4732,27 @@ export function addAuditLog(entry) {
   if (entry.userNik && sanitizedDetails.includes(entry.userNik)) {
     sanitizedDetails = sanitizedDetails.replace(new RegExp(`\\(?${entry.userNik}\\)?`, 'g'), `(ID: ${loginId})`).replace(/\s+/g, ' ');
   }
+
+  // Deduplication Guard: cegah log identik tercatat ganda dalam rentang 5 detik
+  const actionStr = entry.action || 'ACTIVITY';
+  const entityIdStr = entry.entityId ? String(entry.entityId) : '';
+  const loginIdLower = String(loginId || '').toLowerCase();
+  const dMinus5 = new Date(d.getTime() - 5000);
+  const windowStart = `${dMinus5.getFullYear()}-${pad(dMinus5.getMonth() + 1)}-${pad(dMinus5.getDate())} ${pad(dMinus5.getHours())}:${pad(dMinus5.getMinutes())}:${pad(dMinus5.getSeconds())}`;
+  try {
+    const recentDup = db.prepare(`
+      SELECT id FROM audit_logs
+      WHERE action = ?
+        AND COALESCE(entityId, '') = ?
+        AND LOWER(COALESCE(userLoginId, '')) = ?
+        AND details = ?
+        AND timestamp >= ?
+      LIMIT 1;
+    `).get(actionStr, entityIdStr, loginIdLower, sanitizedDetails, windowStart);
+    if (recentDup) {
+      return;
+    }
+  } catch (e) {}
 
   const stmt = db.prepare(`
     INSERT INTO audit_logs (

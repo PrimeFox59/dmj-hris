@@ -247,20 +247,6 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
         onUpdateEmployee(updatedEmployee);
       }
 
-      api.logActivity({
-        userName: currentUser.name,
-        userNik: currentUser.nik,
-        userRole: currentUser.role,
-        module: 'MASTER_DATA',
-        action: 'UPDATE_PROFILE',
-        entity: 'Employee',
-        entityId: currentUser.id,
-        details: `Memperbarui data profil pribadi (No HP: ${phone}, Rekening: ${bankName} - ${accountNumber})`,
-        status: 'SUCCESS',
-        ipAddress: realDetectedIp,
-        metadata: { updatedFields: ['phone', 'email', 'bankAccount'] }
-      }).catch(() => {});
-
       setProfileSuccessMsg('Data profil Anda berhasil disimpan ke database!');
       setTimeout(() => setProfileSuccessMsg(null), 4000);
     } catch (err: any) {

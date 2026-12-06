@@ -1531,6 +1531,7 @@ const server = http.createServer(async (req, res) => {
           if (body.checkOutTime) body.checkOutTime = body.checkOutTime.replace(/\./g, ':');
 
           body.ipAddress = clientIp;
+          body.skipAuditLog = true;
 
           const result = saveAttendance(body);
           if (result.deduplicated) {

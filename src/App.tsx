@@ -489,21 +489,6 @@ export function App() {
         window.history.replaceState({}, '', url.toString());
       } catch (e) {}
     }
-    const displayName = user.employee?.name || user.username;
-    const displayNik = user.employee?.nik || 'NIK-SYSTEM';
-    api.logActivity({
-      userName: displayName,
-      userNik: displayNik,
-      userRole: user.role,
-      module: 'AUTH',
-      action: 'LOGIN_WEB',
-      entity: 'UserSession',
-      entityId: user.id,
-      details: `Pengguna ${displayName} (${user.role}) berhasil masuk ke DMJ HRIS`,
-      status: 'SUCCESS',
-      ipAddress: realDetectedIp,
-      metadata: { systemRole: user.systemRole, username: user.username }
-    }).catch(() => {});
   };
 
   const handleLogout = async () => {
@@ -513,22 +498,6 @@ export function App() {
       localStorage.removeItem('prime_hris_current_user');
       localStorage.removeItem('prime_hris_session_saved_at');
     } catch (e) {}
-    try {
-      api.logActivity({
-        userName: currentUser.name,
-        userNik: currentUser.nik,
-        userRole: currentUser.role,
-        module: 'AUTH',
-        action: 'USER_LOGOUT',
-        entity: 'UserSession',
-        entityId: currentUser.id,
-        details: `Sesi login berakhir: ${currentUser.name} (${currentUser.nik}) keluar dari sistem`,
-        status: 'SUCCESS',
-        ipAddress: realDetectedIp
-      }).catch(() => {});
-    } catch (e) {
-      // ignore
-    }
     setImpersonatorUser(null);
     await api.logout();
     setAuthUser(null);
