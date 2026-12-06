@@ -43,7 +43,11 @@ export const InvoiceTab: React.FC<InvoiceTabProps> = ({
     systemRole === 'superuser' ||
     currentUser?.role === 'HR_Manager' ||
     currentUser?.role === 'Director';
-  const [activeSubTab, setActiveSubTab] = useState<'invoice' | 'uat'>('invoice');
+  const [activeSubTab, setActiveSubTab] = useState<'invoice' | 'uat'>(canAccessUatTab ? 'uat' : 'invoice');
+
+  useEffect(() => {
+    setActiveSubTab(canAccessUatTab ? 'uat' : 'invoice');
+  }, [canAccessUatTab]);
   const [copiedBank, setCopiedBank] = useState(false);
   const [qrCodeUrl, setQrCodeUrl] = useState<string>('');
 
