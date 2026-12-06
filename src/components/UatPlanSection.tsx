@@ -4,7 +4,6 @@ import {
   ClipboardCheck,
   Printer,
   Save,
-  ShieldCheck,
   Zap,
   ChevronDown,
   ChevronRight
@@ -125,9 +124,6 @@ interface UatPlanSectionProps {
 export const UatPlanSection: React.FC<UatPlanSectionProps> = ({ currentUser, showToast }) => {
   const [bypassApproved, setBypassApproved] = useState<boolean>(false);
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
-  const [finalDecision, setFinalDecision] = useState<string>('');
-  const [notes, setNotes] = useState<string>('');
-  const [signedBy, setSignedBy] = useState<string>(currentUser?.name || 'HR Manager');
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [expandedTasks, setExpandedTasks] = useState<Record<string, boolean>>({
@@ -147,9 +143,6 @@ export const UatPlanSection: React.FC<UatPlanSectionProps> = ({ currentUser, sho
         if (mounted && res?.success && res.signoff) {
           setBypassApproved(Boolean(res.signoff.bypassApproved));
           setCheckedIds(Array.isArray(res.signoff.checkedIds) ? res.signoff.checkedIds : []);
-          setFinalDecision(res.signoff.finalDecision || '');
-          setNotes(res.signoff.notes || '');
-          setSignedBy(res.signoff.signedBy || currentUser?.name || 'HR Manager');
           setUpdatedAt(res.signoff.updatedAt || null);
           return;
         }
@@ -162,9 +155,6 @@ export const UatPlanSection: React.FC<UatPlanSectionProps> = ({ currentUser, sho
           const parsed = JSON.parse(raw);
           setBypassApproved(Boolean(parsed.bypassApproved));
           setCheckedIds(Array.isArray(parsed.checkedIds) ? parsed.checkedIds : []);
-          setFinalDecision(parsed.finalDecision || '');
-          setNotes(parsed.notes || '');
-          setSignedBy(parsed.signedBy || currentUser?.name || 'HR Manager');
           setUpdatedAt(parsed.updatedAt || null);
         }
       } catch {}
@@ -185,21 +175,23 @@ export const UatPlanSection: React.FC<UatPlanSectionProps> = ({ currentUser, sho
 
   const handleToggleBypass = (checked: boolean) => {
     setBypassApproved(checked);
-    if (checked) {
-      setFinalDecision('DISETUJUI LANGSUNG (BYPASS UAT)');
-    } else if (finalDecision === 'DISETUJUI LANGSUNG (BYPASS UAT)') {
-      setFinalDecision('');
-    }
   };
+
+  const isAllCleared = bypassApproved || checkedIds.length === ALL_UAT_IDS.length;
 
   const handleSave = async () => {
     setIsSaving(true);
+    const autoDecision = bypassApproved
+      ? 'DISETUJUI LANGSUNG (BYPASS UAT)'
+      : isAllCleared
+        ? 'DISETUJUI PENUH (UAT)'
+        : 'DALAM PROSES UAT';
     const payload = {
       bypassApproved,
       checkedIds: bypassApproved ? ALL_UAT_IDS : checkedIds,
-      finalDecision: finalDecision || (bypassApproved ? 'DISETUJUI LANGSUNG (BYPASS UAT)' : ''),
-      signedBy: signedBy || currentUser?.name || 'HR Manager',
-      notes
+      finalDecision: autoDecision,
+      signedBy: currentUser?.name || 'HR Manager',
+      notes: ''
     };
     try {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...payload, updatedAt: new Date().toISOString() }));
@@ -381,69 +373,33 @@ export const UatPlanSection: React.FC<UatPlanSectionProps> = ({ currentUser, sho
         })}
       </div>
 
-      {/* Pengesahan & Keputusan Akhir */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl shadow-sm p-6 space-y-4">
-        <div className="flex items-center gap-2 text-[#18345E]">
-          <ShieldCheck className="w-5 h-5" />
-          <h3 className="text-base font-black">Pengesahan &amp; Keputusan Akhir UAT (HR Manager)</h3>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* Footer Status Ringkas (Otomatis Clear jika semua tercentang / Bypass) */}
+      <div className={`border rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
+        isAllCleared ? 'bg-emerald-50/70 border-emerald-200' : 'bg-white border-slate-200/90'
+      }`}>
+        <div className="flex items-center gap-2.5 text-xs">
+          <ClipboardCheck className={`w-4 h-4 ${isAllCleared ? 'text-emerald-600' : 'text-slate-400'}`} />
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">Keputusan Akhir</label>
-            <select
-              value={finalDecision}
-              onChange={e => setFinalDecision(e.target.value)}
-              className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#18345E]/20"
-            >
-              <option value="">-- Pilih Keputusan Akhir --</option>
-              <option value="DISETUJUI PENUH (UAT)">DISETUJUI PENUH (Seluruh UAT Selesai)</option>
-              <option value="DISETUJUI LANGSUNG (BYPASS UAT)">DISETUJUI LANGSUNG (Bypass Semua UAT)</option>
-              <option value="DISETUJUI DENGAN CATATAN">DISETUJUI DENGAN CATATAN</option>
-              <option value="PERLU PERBAIKAN">PERLU PERBAIKAN (Re-Test)</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">Nama Pengesah (HR Manager)</label>
-            <input
-              type="text"
-              value={signedBy}
-              onChange={e => setSignedBy(e.target.value)}
-              placeholder="Nama lengkap HR Manager"
-              className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#18345E]/20"
-            />
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-xs font-bold text-slate-700 mb-1.5">Catatan / Temuan Tambahan (Opsional)</label>
-          <textarea
-            rows={2}
-            value={notes}
-            onChange={e => setNotes(e.target.value)}
-            placeholder="Catat temuan minor atau keterangan tambahan jika ada..."
-            className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#18345E]/20"
-          />
-        </div>
-
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-2 border-t border-slate-100">
-          <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
-            <ClipboardCheck className="w-4 h-4 text-emerald-600" />
-            {updatedAt ? (
-              <span>Terakhir disimpan: {new Date(updatedAt).toLocaleString('id-ID')}</span>
-            ) : (
-              <span>Belum disimpan ke server</span>
+            <span className={`font-bold ${isAllCleared ? 'text-emerald-800' : 'text-slate-700'}`}>
+              {isAllCleared
+                ? (bypassApproved ? 'UAT CLEAR — Disetujui Langsung (Bypass)' : 'UAT CLEAR — Semua Checklist Telah Tercentang')
+                : `Progress: ${effectivePassedCount} / ${ALL_UAT_IDS.length} item tercentang`}
+            </span>
+            {updatedAt && (
+              <span className="text-[11px] text-slate-500 ml-2">
+                • Disimpan: {new Date(updatedAt).toLocaleString('id-ID')}
+              </span>
             )}
           </div>
-          <button
-            onClick={handleSave}
-            disabled={isSaving}
-            className="px-5 py-2.5 text-xs font-bold text-white bg-[#18345E] hover:bg-[#283C5A] disabled:opacity-60 rounded-xl shadow-sm transition-all flex items-center gap-2 cursor-pointer no-print"
-          >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>{isSaving ? 'Menyimpan...' : 'Simpan & Sahkan UAT'}</span>
-          </button>
         </div>
+        <button
+          onClick={handleSave}
+          disabled={isSaving}
+          className="px-5 py-2 text-xs font-bold text-white bg-[#18345E] hover:bg-[#283C5A] disabled:opacity-60 rounded-xl shadow-sm transition-all flex items-center gap-2 cursor-pointer no-print"
+        >
+          <CheckCircle2 className="w-4 h-4" />
+          <span>{isSaving ? 'Menyimpan...' : 'Simpan UAT'}</span>
+        </button>
       </div>
     </div>
   );
