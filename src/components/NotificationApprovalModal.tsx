@@ -16,7 +16,6 @@ import {
   X,
   AlertCircle,
   AlertTriangle,
-  RotateCcw,
   CheckSquare,
   MessageSquare,
   Shield,
@@ -1551,18 +1550,6 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
                         {/* Approver Action Buttons */}
                         {isApprover && canUserApproveItem(item) ? (
                           <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveReviewAction({ item, action: 'REVISE' });
-                                setReviewerNote('');
-                              }}
-                              className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-bold border border-amber-200 transition-all flex items-center gap-1 cursor-pointer"
-                            >
-                              <RotateCcw className="w-3.5 h-3.5" />
-                              <span>Minta Revisi</span>
-                            </button>
-
                             <button
                               type="button"
                               onClick={() => {

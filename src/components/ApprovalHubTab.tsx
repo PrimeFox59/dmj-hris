@@ -1957,20 +1957,6 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
                               >
                                 <X className="w-3.5 h-3.5 stroke-[2.5]" />
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleActionClick(item, 'REVISE')}
-                                onMouseEnter={e => handlePointerEnter(e, {
-                                  title: 'MINTA REVISI DOKUMEN',
-                                  subtitle: 'Kembalikan tiket pengajuan ke pemohon untuk perbaikan tanggal, alasan, atau lampiran berkas.',
-                                  color: '#F59E0B'
-                                })}
-                                onMouseMove={handlePointerMove}
-                                onMouseLeave={handlePointerLeave}
-                                className="w-7 h-7 rounded-lg bg-amber-50 hover:bg-amber-500 text-amber-600 hover:text-white border border-amber-200 hover:border-amber-500 flex items-center justify-center transition-all cursor-pointer shadow-2xs active:scale-90 shrink-0"
-                              >
-                                <AlertCircle className="w-3.5 h-3.5" />
-                              </button>
                             </>
                           ) : isPending && !canApprove ? (
                             <div
@@ -3842,17 +3828,6 @@ export const ApprovalHubTab: React.FC<ApprovalHubTabProps> = ({
 
               {detailModalItem.status === 'PENDING' && canUserApproveItem(detailModalItem) ? (
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const itm = detailModalItem;
-                      setDetailModalItem(null);
-                      handleActionClick(itm, 'REVISE');
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold border border-amber-200 cursor-pointer transition-colors"
-                  >
-                    Minta Revisi
-                  </button>
                   <button
                     type="button"
                     onClick={() => {
