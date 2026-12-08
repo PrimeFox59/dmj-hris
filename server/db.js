@@ -1526,6 +1526,9 @@ export function saveAttendance(record) {
 
   let existing = existingRows[0] || null;
 
+  const sched = getEmployeeProjectSchedule(record.employeeId);
+  const isFlexible = Boolean(sched.isFlexible || record.isFlexibleSchedule);
+
   // Cross-day check-out support (Beda hari / Shift Malam Lintas Hari):
   // Jika karyawan melakukan presensi pulang (CHECK_OUT) tetapi di tanggal hari ini belum pernah absen masuk,
   // otomatis cari record presensi terbuka (open check-in) sebelumnya yang belum memiliki checkOutTime.
@@ -1539,18 +1542,28 @@ export function saveAttendance(record) {
       }
     }
     if (!existing || !existing.checkInTime) {
-      const openCrossDayRow = db.prepare(`
+      const refDate = record.date || record.serverVerifiedDate || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+      const [ry, rm, rd] = String(refDate).split('-').map(Number);
+      const prevDateStr = (ry && rm && rd)
+        ? new Date(Date.UTC(ry, rm - 1, rd - 1)).toISOString().slice(0, 10)
+        : null;
+      const latestPrevRow = db.prepare(`
         SELECT id, data_json, checkInTime, checkOutTime, date, isLate, lateMinutes, status, approvalStatus 
         FROM attendances 
-        WHERE employeeId = ? AND (checkOutTime IS NULL OR checkOutTime = '') 
+        WHERE employeeId = ? AND date < ? 
         ORDER BY date DESC, checkInTime DESC 
         LIMIT 1;
-      `).get(record.employeeId);
-      if (openCrossDayRow) {
-        existing = openCrossDayRow;
-        record.id = openCrossDayRow.id;
+      `).get(record.employeeId, refDate);
+      if (
+        latestPrevRow &&
+        latestPrevRow.checkInTime &&
+        (!latestPrevRow.checkOutTime || latestPrevRow.checkOutTime === '') &&
+        (isFlexible || (prevDateStr && latestPrevRow.date === prevDateStr))
+      ) {
+        existing = latestPrevRow;
+        record.id = latestPrevRow.id;
         record.checkOutDate = record.date;
-        record.date = openCrossDayRow.date; // Pertahankan tanggal sesi check-in awal
+        record.date = latestPrevRow.date; // Pertahankan tanggal sesi check-in awal
       }
     }
   }
@@ -1609,9 +1622,6 @@ export function saveAttendance(record) {
       } catch (e) {}
     }
   }
-
-  const sched = getEmployeeProjectSchedule(record.employeeId);
-  const isFlexible = Boolean(sched.isFlexible || record.isFlexibleSchedule);
 
   // Server-Side Infallible Project Geofence Validation
   let serverInGeofence = record.location?.inGeofence ?? true;

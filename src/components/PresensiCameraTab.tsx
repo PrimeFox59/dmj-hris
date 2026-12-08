@@ -151,6 +151,29 @@ function formatWorkDuration(checkInTime?: string, checkOutTime?: string): string
   return `${h}j ${m}m`;
 }
 
+// Helper tanggal H-1 (YYYY-MM-DD) & pencarian sesi terbuka terbaru sebelum refDateStr
+function getPreviousDateStr(isoDate: string): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const prev = new Date(y, m - 1, d - 1);
+  const yyyy = prev.getFullYear();
+  const mm = String(prev.getMonth() + 1).padStart(2, '0');
+  const dd = String(prev.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function findLatestOpenPreviousSession(
+  records: AttendanceRecord[],
+  employeeId: string,
+  refDateStr: string
+): AttendanceRecord | null {
+  const latestPrev = records
+    .filter(a => a.employeeId === employeeId && a.date < refDateStr)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  return latestPrev && Boolean(latestPrev.checkInTime) && !latestPrev.checkOutTime
+    ? latestPrev
+    : null;
+}
+
 export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
   currentUser,
   employees = [],
@@ -336,22 +359,18 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
     [approvals, currentUser.id, currentUser.nik]
   );
 
+  const yesterdayDateStr = useMemo(() => getPreviousDateStr(todayDateStr), [todayDateStr]);
+
   const openPreviousSession = useMemo(() => {
     const today = attendanceHistory.find(a => a.employeeId === currentUser.id && a.date === todayDateStr);
-    if (today && today.checkInTime && !today.checkOutTime) {
-      return null; // Sesi aktif adalah hari ini
+    if (today && today.checkInTime) {
+      return null; // Sudah check-in hari ini; hentikan pengingat sesi lama
     }
-    // Cari sesi kemarin atau sebelumnya yang sudah check-in tapi belum check-out
-    return (
-      attendanceHistory.find(
-        a =>
-          a.employeeId === currentUser.id &&
-          a.date !== todayDateStr &&
-          Boolean(a.checkInTime) &&
-          !a.checkOutTime &&
-          !hasPendingOrApprovedCorrection(a.date, 'CHECK_OUT')
-      ) || null
-    );
+    const latestPrev = findLatestOpenPreviousSession(attendanceHistory, currentUser.id, todayDateStr);
+    if (latestPrev && hasPendingOrApprovedCorrection(latestPrev.date, 'CHECK_OUT')) {
+      return null;
+    }
+    return latestPrev;
   }, [attendanceHistory, currentUser.id, todayDateStr, hasPendingOrApprovedCorrection]);
 
   // Real IP Network Detection States
@@ -990,38 +1009,30 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
   // Handler 2 Tombol Presensi Eksklusif: Absen Masuk & Absen Pulang
   const [isRequireSelfCheckInModalOpen, setIsRequireSelfCheckInModalOpen] = useState(false);
   const [isRequirePreviousCheckOutModalOpen, setIsRequirePreviousCheckOutModalOpen] = useState(false);
+  const [acknowledgedPrevSessionId, setAcknowledgedPrevSessionId] = useState<string | null>(null);
+  const [pendingCheckInAfterNotice, setPendingCheckInAfterNotice] = useState(false);
+
+  const isCrossDayCheckOutEligible = useMemo(() => {
+    if (!openPreviousSession) return false;
+    return openPreviousSession.date === yesterdayDateStr || Boolean(userSchedule.isFlexible);
+  }, [openPreviousSession, yesterdayDateStr, userSchedule.isFlexible]);
 
   const hasValidCheckInForCheckOut = useMemo(() => {
     const todayRec = attendanceHistory.find(a => a.employeeId === currentUser.id && a.date === todayDateStr);
-    return Boolean(todayRec?.checkInTime) || Boolean(openPreviousSession);
-  }, [attendanceHistory, currentUser.id, todayDateStr, openPreviousSession]);
+    return Boolean(todayRec?.checkInTime) || isCrossDayCheckOutEligible;
+  }, [attendanceHistory, currentUser.id, todayDateStr, isCrossDayCheckOutEligible]);
 
   const hasAutoPromptedRef = useRef(false);
   useEffect(() => {
     if (hasAutoPromptedRef.current) return;
-    const missingCheckInRec = attendanceHistory.find(
-      a => a.employeeId === currentUser.id && !a.checkInTime && Boolean(a.checkOutTime)
-    );
-    if (missingCheckInRec) {
+    if (openPreviousSession && acknowledgedPrevSessionId !== openPreviousSession.id) {
       hasAutoPromptedRef.current = true;
-      setIsRequireSelfCheckInModalOpen(true);
-      return;
-    }
-    if (openPreviousSession) {
-      hasAutoPromptedRef.current = true;
+      setPendingCheckInAfterNotice(false);
       setIsRequirePreviousCheckOutModalOpen(true);
     }
-  }, [attendanceHistory, currentUser.id, openPreviousSession]);
+  }, [openPreviousSession, acknowledgedPrevSessionId]);
 
-  const handleOpenAttendance = (action: 'CHECK_IN' | 'CHECK_OUT') => {
-    if (action === 'CHECK_IN' && openPreviousSession) {
-      setIsRequirePreviousCheckOutModalOpen(true);
-      return;
-    }
-    if (action === 'CHECK_OUT' && !hasValidCheckInForCheckOut && !hasPendingOrApprovedCorrection(todayDateStr, 'CHECK_IN')) {
-      setIsRequireSelfCheckInModalOpen(true);
-      return;
-    }
+  const openAttendanceCameraModal = (action: 'CHECK_IN' | 'CHECK_OUT') => {
     handleToggleAttendanceAction(action);
     setCapturedPhoto(null);
     setBiometricVerification(null);
@@ -1030,6 +1041,31 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
     if (!isGpsLocked) {
       fetchDeviceGps(false);
     }
+  };
+
+  const handleClosePreviousCheckOutModal = () => {
+    if (openPreviousSession) {
+      setAcknowledgedPrevSessionId(openPreviousSession.id);
+    }
+    const shouldProceedCheckIn = pendingCheckInAfterNotice;
+    setPendingCheckInAfterNotice(false);
+    setIsRequirePreviousCheckOutModalOpen(false);
+    if (shouldProceedCheckIn) {
+      openAttendanceCameraModal('CHECK_IN');
+    }
+  };
+
+  const handleOpenAttendance = (action: 'CHECK_IN' | 'CHECK_OUT') => {
+    if (action === 'CHECK_IN' && openPreviousSession && acknowledgedPrevSessionId !== openPreviousSession.id) {
+      setPendingCheckInAfterNotice(true);
+      setIsRequirePreviousCheckOutModalOpen(true);
+      return;
+    }
+    if (action === 'CHECK_OUT' && !hasValidCheckInForCheckOut && !hasPendingOrApprovedCorrection(todayDateStr, 'CHECK_IN')) {
+      setIsRequireSelfCheckInModalOpen(true);
+      return;
+    }
+    openAttendanceCameraModal(action);
   };
 
   const startCamera = async (customFacing?: 'user' | 'environment') => {
@@ -1640,13 +1676,16 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
     const dateStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(now);
 
     // Deteksi sesi absen aktif: Prioritas 1: hari ini.
-    // Prioritas 2 (jika mau check-out / belum checkout): open session kemarin/sebelumnya yang belum check-out
+    // Prioritas 2 (jika mau check-out lintas hari H-1 / shift fleksibel): open session terbaru yang memenuhi syarat
     const todayRecord = attendanceHistory.find(
       a => a.employeeId === currentUser.id && a.date === dateStr
     );
-    const openPreviousRecord = attendanceHistory.find(
-      a => a.employeeId === currentUser.id && a.date !== dateStr && Boolean(a.checkInTime) && !a.checkOutTime
-    );
+    const prevDateStr = getPreviousDateStr(dateStr);
+    const latestOpenPrev = findLatestOpenPreviousSession(attendanceHistory, currentUser.id, dateStr);
+    const openPreviousRecord =
+      latestOpenPrev && (latestOpenPrev.date === prevDateStr || Boolean(userSchedule.isFlexible))
+        ? latestOpenPrev
+        : null;
 
     const existingToday = (!isCheckIn && (!todayRecord || !todayRecord.checkInTime) && openPreviousRecord)
       ? openPreviousRecord
@@ -2012,34 +2051,38 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
           </div>
         </div>
 
-        {/* Banner Open Session Lintas Hari (Beda Hari) */}
+        {/* Banner Pengingat Non-Blocking Sesi Sebelumnya Belum Check-Out */}
         {openPreviousSession && (
           <div className="p-3.5 rounded-2xl bg-amber-50/90 border border-amber-300 flex items-center justify-between gap-3 text-amber-950 shadow-xs motion-fade-in-up">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-amber-200/80 border border-amber-400 flex items-center justify-center text-amber-900 shrink-0">
-                <Clock className="w-5 h-5 animate-pulse" />
+                <Clock className="w-5 h-5" />
               </div>
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase font-mono-code bg-amber-200 text-amber-900">
-                    SESI AKTIF LINTAS HARI
+                    {isCrossDayCheckOutEligible ? 'SESI AKTIF LINTAS HARI' : 'PENGINGAT ABSEN PULANG'}
                   </span>
                   <span className="text-xs font-bold">
                     Masuk pada: {openPreviousSession.date} pukul {openPreviousSession.checkInTime} WIB
                   </span>
                 </div>
                 <p className="text-[11px] text-amber-800 mt-0.5">
-                  {userSchedule.isFlexible ? 'Proyek Jam Fleksibel: ' : ''}Anda belum melakukan check-out untuk sesi sebelumnya. Klik <strong>ABSEN PULANG (OUT)</strong> untuk menutup sesi kerja ini.
+                  {isCrossDayCheckOutEligible
+                    ? `${userSchedule.isFlexible ? 'Proyek Jam Fleksibel: ' : ''}Belum ada catatan Absen Pulang pada sesi ini. Anda tetap bisa langsung Absen Masuk (IN) hari ini atau klik Check-Out Sesi Ini untuk shift lintas hari.`
+                    : `Anda lupa melakukan Absen Pulang pada ${openPreviousSession.date}. Anda tetap dapat langsung melakukan Absen Masuk (IN) hari ini tanpa perlu koreksi absensi.`}
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => handleOpenAttendance('CHECK_OUT')}
-              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 text-white text-xs font-bold hover:brightness-105 transition cursor-pointer shrink-0 shadow-sm"
-            >
-              Check-Out Sesi Ini
-            </button>
+            {isCrossDayCheckOutEligible && (
+              <button
+                type="button"
+                onClick={() => handleOpenAttendance('CHECK_OUT')}
+                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 text-white text-xs font-bold hover:brightness-105 transition cursor-pointer shrink-0 shadow-sm"
+              >
+                Check-Out Sesi Ini
+              </button>
+            )}
           </div>
         )}
 
@@ -2097,50 +2140,46 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
         </div>
       </div>
 
-      {/* Pop-up Modal: Wajib Selesaikan Absen Pulang Sesi Sebelumnya sebelum Absen Masuk */}
+      {/* Pop-up Modal Non-Blocking: Pemberitahuan Lupa Absen Pulang Sesi Sebelumnya */}
       {isRequirePreviousCheckOutModalOpen && openPreviousSession && createPortal(
-        <div className="fixed inset-0 z-[100000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-5 h-5" />
+        <div
+          onClick={handleClosePreviousCheckOutModal}
+          className="fixed inset-0 z-[100000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900">
+                    Pemberitahuan: Lupa Absen Pulang
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                    Anda tercatat <strong>Absen Masuk</strong> pada <strong>{openPreviousSession.date}</strong> pukul <strong>{openPreviousSession.checkInTime} WIB</strong>, namun belum ada catatan <strong>Absen Pulang (OUT)</strong>. Anda <strong>tidak perlu</strong> mengajukan koreksi absensi atau menunggu approval untuk melanjutkan <strong>Absen Masuk</strong> hari ini.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-base font-extrabold text-slate-900">
-                  Sesi Sebelumnya Belum Absen Pulang
-                </h3>
-                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                  Anda tercatat sudah <strong>Absen Masuk</strong> pada <strong>{openPreviousSession.date}</strong> pukul <strong>{openPreviousSession.checkInTime} WIB</strong>, namun belum melakukan <strong>Absen Pulang (OUT)</strong>. Silakan selesaikan absen pulang hari sebelumnya terlebih dahulu.
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
               <button
                 type="button"
-                onClick={() => setIsRequirePreviousCheckOutModalOpen(false)}
-                className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
+                onClick={handleClosePreviousCheckOutModal}
+                aria-label="Tutup pemberitahuan"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex items-center justify-end pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={handleClosePreviousCheckOutModal}
+                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer"
               >
                 Tutup
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsRequirePreviousCheckOutModalOpen(false);
-                  onNavigateToTab?.('approvals', `new-correction:${openPreviousSession.date}:CHECK_OUT`);
-                }}
-                className="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold transition cursor-pointer"
-              >
-                Ajukan Absen Mandiri
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsRequirePreviousCheckOutModalOpen(false);
-                  handleOpenAttendance('CHECK_OUT');
-                }}
-                className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#FF6B00] to-orange-600 hover:brightness-105 text-white text-xs font-bold transition cursor-pointer shadow-sm"
-              >
-                Absen Pulang Sekarang
               </button>
             </div>
           </div>
@@ -2148,43 +2187,46 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
         document.body
       )}
 
-      {/* Pop-up Modal: Wajib Ajukan Absen Mandiri Masuk sebelum Absen Pulang */}
+      {/* Pop-up Modal Non-Blocking: Informasi Belum Ada Absen Masuk Hari Ini */}
       {isRequireSelfCheckInModalOpen && createPortal(
-        <div className="fixed inset-0 z-[100000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-5 h-5" />
+        <div
+          onClick={() => setIsRequireSelfCheckInModalOpen(false)}
+          className="fixed inset-0 z-[100000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900">
+                    Belum Ada Absen Masuk Hari Ini
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                    Sistem belum mencatat <strong>Absen Masuk (IN)</strong> Anda hari ini, sehingga <strong>Absen Pulang (OUT)</strong> belum dapat dilakukan. Silakan lakukan <strong>Absen Masuk</strong> terlebih dahulu.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-base font-extrabold text-slate-900">
-                  Belum Ada Absen Masuk Hari Ini
-                </h3>
-                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                  Anda tidak dapat melakukan <strong>Absen Pulang (OUT)</strong> karena sistem belum mencatat <strong>Absen Masuk (IN)</strong> Anda. Silakan ajukan <strong>Absen Mandiri</strong> untuk absen masuk terlebih dahulu.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setIsRequireSelfCheckInModalOpen(false)}
-                className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
+                aria-label="Tutup pemberitahuan"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer shrink-0"
               >
-                Tutup
+                <X className="w-4 h-4" />
               </button>
+            </div>
+            <div className="flex items-center justify-end pt-2 border-t border-slate-100">
               <button
                 type="button"
-                onClick={() => {
-                  setIsRequireSelfCheckInModalOpen(false);
-                  const missingCheckInDate = attendanceHistory.find(
-                    a => a.employeeId === currentUser.id && !a.checkInTime && Boolean(a.checkOutTime)
-                  )?.date || todayDateStr;
-                  onNavigateToTab?.('approvals', `new-correction:${missingCheckInDate}:CHECK_IN`);
-                }}
-                className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#FF6B00] to-orange-600 hover:brightness-105 text-white text-xs font-bold transition cursor-pointer shadow-sm"
+                onClick={() => setIsRequireSelfCheckInModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer"
               >
-                Ajukan Absen Mandiri (Masuk)
+                Tutup
               </button>
             </div>
           </div>
