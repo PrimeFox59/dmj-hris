@@ -2204,10 +2204,10 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
                 </div>
                 <div>
                   <h3 className="text-base font-extrabold text-slate-900">
-                    Belum Ada Absen Masuk Hari Ini
+                    Pengingat: Belum Ada Absen Masuk Hari Ini
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    Sistem belum mencatat <strong>Absen Masuk (IN)</strong> Anda hari ini, sehingga <strong>Absen Pulang (OUT)</strong> belum dapat dilakukan. Silakan lakukan <strong>Absen Masuk</strong> terlebih dahulu.
+                    Sistem belum mencatat <strong>Absen Masuk (IN)</strong> Anda hari ini. Notifikasi ini hanya bersifat <strong>pengingat</strong> — Anda dapat melewatinya dan langsung melanjutkan <strong>Absen Pulang (OUT)</strong> tanpa harus mengisi absen mandiri atau koreksi.
                   </p>
                 </div>
               </div>
@@ -2220,13 +2220,23 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="flex items-center justify-end pt-2 border-t border-slate-100">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setIsRequireSelfCheckInModalOpen(false)}
-                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
               >
                 Tutup
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsRequireSelfCheckInModalOpen(false);
+                  openAttendanceCameraModal('CHECK_OUT');
+                }}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#FF6B00] to-orange-600 hover:brightness-105 text-white text-xs font-bold transition cursor-pointer shadow-sm"
+              >
+                Lewati &amp; Lanjut Absen Pulang
               </button>
             </div>
           </div>
