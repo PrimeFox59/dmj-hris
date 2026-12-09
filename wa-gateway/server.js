@@ -381,7 +381,7 @@ Mulai sekarang, bot ini diizinkan untuk mengirimkan:
 ✅ Slip Gaji Digital Bulanan & Kredensial Akun
 
 _Terima kasih telah melakukan aktivasi notifikasi. Selamat beraktivitas!_
-🌐 https://hris.primeprojectx.net`;
+🌐 https://dmjhris.primeprojectx.net`;
 
           await throttle();
           await instance.sendMessage(remoteJid, { text: replyText });

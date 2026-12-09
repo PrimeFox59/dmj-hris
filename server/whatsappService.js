@@ -267,7 +267,7 @@ Presensi kehadiran Anda (*${typeLabel}*) telah berhasil dicatat ke sistem:
 Terima kasih atas kedisiplinan Anda. ${isCheckOut ? 'Hati-hati di jalan dan selamat beristirahat!' : 'Semangat beraktivitas hari ini!'}
 
 _Sistem Otomatis DMJ HRIS • PT Dwi Martha Jaya_
-🌐 https://hris.primeprojectx.net`;
+🌐 https://dmjhris.primeprojectx.net`;
 
   return sendWhatsAppMessage(employee.phone, msg, {
     recipientId: employee.id,
@@ -303,7 +303,7 @@ export async function notifyAttendanceLate(employee, record, salaryRules = null,
 '📉 *Status:* Terlambat Masuk Shift\n\n' +
 '📌 *Tindakan Diperlukan:*\n' +
 'Jika keterlambatan disebabkan kendala lalu lintas darurat, tugas operasional mendadak di lapangan, atau kerusakan armada, Anda berhak mengajukan *Formulir Justifikasi Keterlambatan* pada menu Pengajuan:\n' +
-'🌐 https://hris.primeprojectx.net\n\n' +
+'🌐 https://dmjhris.primeprojectx.net\n\n' +
 'Pengajuan yang disetujui Project Manager / HR Manager akan membebaskan Anda dari pemotongan tunjangan kedisiplinan.\n\n' +
 '_HR & Operational Control DMJ HRIS • PT Dwi Martha Jaya_';
 
@@ -339,7 +339,7 @@ export async function notifyMorningReminder(employee, projectScheduleOrRules = n
 '🏢 *Proyek Penugasan:* ' + projectName + '\n' +
 '⏰ *Shift Kerja Proyek:* ' + sched.checkInTime + ' - ' + sched.checkOutTime + ' WIB\n' +
 '⏳ *Batas Cutoff Masuk:* *' + cutoffStr + ' WIB* (Toleransi: ' + sched.lateGraceMinutes + ' menit)\n' +
-'📍 *Portal Presensi:* https://hris.primeprojectx.net\n\n' +
+'📍 *Portal Presensi:* https://dmjhris.primeprojectx.net\n\n' +
 'Pastikan GPS perangkat Anda aktif dan Anda telah berada di dalam geofence site penugasan. Selamat bekerja dan semoga hari Anda produktif!\n\n' +
 '_Departemen HRD DMJ HRIS • PT Dwi Martha Jaya_';
 
@@ -375,7 +375,7 @@ export async function notifyApproachingCutoff(employee, projectScheduleOrCutoff 
 '⏰ *Shift Kerja Proyek:* ' + sched.checkInTime + ' - ' + sched.checkOutTime + ' WIB\n' +
 '⚠️ *Batas toleransi cutoff jadwal proyek Anda adalah pukul ' + cutoffStr + ' WIB.*\n\n' +
 'Segera buka portal presensi kamera sebelum terhitung terlambat atau mangkir (Alpha):\n' +
-'🌐 https://hris.primeprojectx.net\n\n' +
+'🌐 https://dmjhris.primeprojectx.net\n\n' +
 '_Abaikan pesan ini jika Anda sedang dalam status Cuti Tahunan / Izin Sakit yang telah disetujui HRD._\n\n' +
 '_Manajemen Operasional DMJ HRIS • PT Dwi Martha Jaya_';
 
@@ -415,7 +415,7 @@ export async function notifyOverdueCheckIn(employee, projectSchedule = null, dat
 '⏰ *Shift Kerja Proyek:* ' + sched.checkInTime + ' - ' + sched.checkOutTime + ' WIB\n' +
 '⚠️ *Batas Toleransi Cutoff:* ' + cutoffStr + ' WIB\n\n' +
 'Segera buka portal presensi kamera untuk melakukan check-in dan menuliskan alasan keterlambatan agar kehadiran Anda tetap tercatat resmi dan terhindar dari status mangkir (Alpha):\n' +
-'🌐 https://hris.primeprojectx.net\n\n' +
+'🌐 https://dmjhris.primeprojectx.net\n\n' +
 '_Abaikan pesan ini jika Anda sedang dalam status Cuti Tahunan / Izin Sakit yang telah disetujui HRD._\n\n' +
 '_Manajemen Operasional DMJ HRIS • PT Dwi Martha Jaya_';
 
@@ -450,7 +450,7 @@ export async function notifyCheckOutReminder(employee, projectSchedule = null, d
 'Jam operasional shift proyek *' + projectName + '* telah selesai pada pukul *' + sched.checkOutTime + ' WIB*.\n' +
 'Sistem mencatat Anda *BELUM* melakukan check-out presensi pulang hari ini (' + todayStr + ').\n\n' +
 'Silakan segera lakukan presensi pulang melalui portal sebelum meninggalkan site/kantor kerja:\n' +
-'🌐 https://hris.primeprojectx.net\n\n' +
+'🌐 https://dmjhris.primeprojectx.net\n\n' +
 'Terima kasih atas kedisiplinan dan dedikasi Anda hari ini. Selamat beristirahat dan hati-hati dalam perjalanan pulang!\n\n' +
 '_Departemen HR & Manajemen Operasional DMJ HRIS • PT Dwi Martha Jaya_';
 
@@ -494,7 +494,7 @@ Permohonan Anda telah berhasil terdaftar ke sistem:
 👤 *Approver Tujuan:* ${approvalItem.targetApproverRole || 'Project Manager / HR'}
 
 Mohon menunggu proses review dan persetujuan dari pimpinan terkait.
-Pantau status di: https://hris.primeprojectx.net`;
+Pantau status di: https://dmjhris.primeprojectx.net`;
 
     sendWhatsAppMessage(employee.phone, applicantMsg, {
       recipientId: employee.id,
@@ -518,7 +518,7 @@ Terdapat permohonan baru dari staf membutuhkan review dan persetujuan Anda:
 📅 *Tanggal:* ${approvalItem.startDate}
 
 Silakan buka Portal Approval untuk menyetujui atau menolak permohonan:
-🌐 https://hris.primeprojectx.net
+🌐 https://dmjhris.primeprojectx.net
 
 _Sistem Notifikasi DMJ HRIS Enterprise_`;
 
@@ -558,7 +558,7 @@ export async function notifyApprovalDecision(approvalItem, employee) {
 '👤 *Ditinjau Oleh:* ' + reviewer + '\n' +
 '💬 *Catatan Review:* "' + note + '"\n\n' +
 'Detail lengkap dapat dilihat pada Portal Kinerja & Approval:\n' +
-'🌐 https://hris.primeprojectx.net\n\n' +
+'🌐 https://dmjhris.primeprojectx.net\n\n' +
 '_Departemen HRD DMJ HRIS • PT Dwi Martha Jaya_';
 
   return sendWhatsAppMessage(employee.phone, msg, {
@@ -774,7 +774,7 @@ async function evaluateScheduledReminders() {
         `Sistem mencatat Anda memiliki data *Tidak Absen Masuk* yang belum diselesaikan pada tanggal berikut:\n` +
         `${dateListText}\n\n` +
         `Mohon segera melakukan pengajuan koreksi presensi agar data kehadiran Anda tercatat dengan benar:\n` +
-        `1. Buka portal *https://hris.primeprojectx.net*\n` +
+        `1. Buka portal *https://dmjhris.primeprojectx.net*\n` +
         `2. Masuk ke menu *Persetujuan & Pengajuan*\n` +
         `3. Klik *Ajukan Koreksi Absen Mandiri* dan pilih jenis *Check-In*\n\n` +
         `Notifikasi ini akan dikirimkan maksimal 1x/hari hingga pengajuan koreksi disetujui.\n\n` +

@@ -645,7 +645,7 @@ export const EmployeeManagementTab: React.FC<EmployeeManagementTabProps> = ({
       `🔑 ID Login: ${loginId}\n` +
       nikLine +
       `🔒 Password: ${pw}\n` +
-      `🌐 Portal: https://hris.primeprojectx.net\n\n` +
+      `🌐 Portal: https://dmjhris.primeprojectx.net\n\n` +
       `_Catatan: Harap segera mengganti password setelah berhasil login pada menu profil._`;
     handleCopyText(text, 'whatsapp');
   };

@@ -174,7 +174,7 @@ function wrapHtmlEmailTemplate(contentHtml, title = 'Notifikasi DMJ HRIS') {
               Akses portal presensi, modul cuti & slip gaji melalui tautan resmi:
             </td>
             <td align="right">
-              <a href="https://hris.primeprojectx.net" style="display: inline-block; background-color: #18345E; color: #ffffff; font-size: 12px; font-weight: 700; text-decoration: none; padding: 8px 16px; border-radius: 8px; border: 1px solid #0d1e37;">
+              <a href="https://dmjhris.primeprojectx.net" style="display: inline-block; background-color: #18345E; color: #ffffff; font-size: 12px; font-weight: 700; text-decoration: none; padding: 8px 16px; border-radius: 8px; border: 1px solid #0d1e37;">
                 Buka HRIS Portal &rarr;
               </a>
             </td>
@@ -187,7 +187,7 @@ function wrapHtmlEmailTemplate(contentHtml, title = 'Notifikasi DMJ HRIS') {
     <tr>
       <td style="background-color: #f8fafc; padding: 18px 28px; border-top: 1px solid #e2e8f0; font-size: 11px; color: #64748b; text-align: center;">
         <p style="margin: 0 0 6px 0;">Notifikasi ini dikirimkan secara otomatis oleh sistem notifikasi server <strong>DMJ HRIS</strong>.</p>
-        <p style="margin: 0;">&copy; ${new Date().getFullYear()} DMJ HRIS Enterprise &bull; PT Dwi Martha Jaya &bull; <a href="https://hris.primeprojectx.net" style="color: #18345E; text-decoration: underline;">hris.primeprojectx.net</a></p>
+        <p style="margin: 0;">&copy; ${new Date().getFullYear()} DMJ HRIS Enterprise &bull; PT Dwi Martha Jaya &bull; <a href="https://dmjhris.primeprojectx.net" style="color: #18345E; text-decoration: underline;">dmjhris.primeprojectx.net</a></p>
       </td>
     </tr>
   </table>
@@ -501,7 +501,7 @@ export async function notifyOverdueCheckInEmail(employee, projectSchedule = null
 
     '<p style="margin: 0 0 16px 0; color: #334155; font-size: 13px;">' +
       'Harap segera buka portal presensi untuk melakukan check-in dan mengisi form catatan alasan keterlambatan/dispensasi agar tidak tercatat mangkir (Alpha):<br>' +
-      '<a href="https://hris.primeprojectx.net" style="color: #FF6B00; font-weight: 700; text-decoration: none;">https://hris.primeprojectx.net</a>' +
+      '<a href="https://dmjhris.primeprojectx.net" style="color: #FF6B00; font-weight: 700; text-decoration: none;">https://dmjhris.primeprojectx.net</a>' +
     '</p>';
 
   return sendEmailNotification({
@@ -548,7 +548,7 @@ export async function notifyCheckOutReminderEmail(employee, projectSchedule = nu
 
     '<p style="margin: 0 0 16px 0; color: #334155; font-size: 13px;">' +
       'Sistem mencatat Anda belum melakukan presensi pulang (check-out) hari ini (' + todayStr + '). Silakan segera lakukan check-out melalui portal sebelum meninggalkan site/kantor:<br>' +
-      '<a href="https://hris.primeprojectx.net" style="color: #FF6B00; font-weight: 700; text-decoration: none;">https://hris.primeprojectx.net</a>' +
+      '<a href="https://dmjhris.primeprojectx.net" style="color: #FF6B00; font-weight: 700; text-decoration: none;">https://dmjhris.primeprojectx.net</a>' +
     '</p>' +
 
     '<p style="margin: 0; color: #64748b; font-size: 12px;">' +
@@ -741,7 +741,7 @@ export async function notifyApprovalDecisionEmail(approvalItem, employee) {
 
     '<p style="margin: 0; color: #64748b; font-size: 13px;">' +
       'Informasi lengkap dapat diakses melalui portal resmi DMJ HRIS:<br>' +
-      '<a href="https://hris.primeprojectx.net" style="color: #FF6B00; text-decoration: none; font-weight: 600;">https://hris.primeprojectx.net</a>' +
+      '<a href="https://dmjhris.primeprojectx.net" style="color: #FF6B00; text-decoration: none; font-weight: 600;">https://dmjhris.primeprojectx.net</a>' +
     '</p>';
 
   return sendEmailNotification({
@@ -886,7 +886,7 @@ export async function evaluateDailyMissedCheckInEmails() {
         `<ul style="margin: 12px 0; padding-left: 20px; color: #0f172a; font-size: 14px;">${datesHtml}</ul>` +
         '<div style="background-color: #fff7ed; border: 1px solid #fed7aa; border-radius: 10px; padding: 14px 16px; margin-top: 14px; font-size: 13px; color: #9a3412;">' +
           '<strong>Langkah Penyelesaian:</strong><br/>' +
-          '1. Buka portal <a href="https://hris.primeprojectx.net" style="color: #c2410c; font-weight: 700;">https://hris.primeprojectx.net</a><br/>' +
+          '1. Buka portal <a href="https://dmjhris.primeprojectx.net" style="color: #c2410c; font-weight: 700;">https://dmjhris.primeprojectx.net</a><br/>' +
           '2. Masuk ke menu <strong>Persetujuan &amp; Pengajuan</strong><br/>' +
           '3. Klik <strong>Ajukan Koreksi Absen Mandiri</strong> dan pilih jenis <strong>Check-In</strong>' +
         '</div>' +

@@ -90,7 +90,7 @@ export const CommercialProposalTab: React.FC = () => {
   // Proposal URL - when scanned, redirects straight to ?tab=proposal
   const proposalUrl = typeof window !== 'undefined' && window.location.origin
     ? `${window.location.origin}/?tab=proposal`
-    : 'https://hris.primeprojectx.net/?tab=proposal';
+    : 'https://dmjhris.primeprojectx.net/?tab=proposal';
 
   useEffect(() => {
     // Generate high-resolution scannable QR Code

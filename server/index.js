@@ -886,7 +886,7 @@ const server = http.createServer(async (req, res) => {
 
         // 1. WhatsApp Notification
         if (targetPhone) {
-          const waMessage = `*🔐 KATA SANDI SEMENTARA - DMJ HRIS*\n\nHalo *${displayName}*,\nPermintaan reset kata sandi akun DMJ HRIS Anda telah berhasil diproses.\n\nBerikut kredensial login sementara Anda:\n👤 *ID / Username:* \`${username}\`\n🔑 *Password Sementara:* \`${tempPassword}\`\n🌐 *Portal Login:* https://hris.primeprojectx.net\n\n⚠️ *Penting:* Demi keamanan data akun, segera ubah kata sandi ini setelah berhasil masuk.\n\n_Pesan otomatis • Security Gateway DMJ HRIS_`;
+          const waMessage = `*🔐 KATA SANDI SEMENTARA - DMJ HRIS*\n\nHalo *${displayName}*,\nPermintaan reset kata sandi akun DMJ HRIS Anda telah berhasil diproses.\n\nBerikut kredensial login sementara Anda:\n👤 *ID / Username:* \`${username}\`\n🔑 *Password Sementara:* \`${tempPassword}\`\n🌐 *Portal Login:* https://dmjhris.primeprojectx.net\n\n⚠️ *Penting:* Demi keamanan data akun, segera ubah kata sandi ini setelah berhasil masuk.\n\n_Pesan otomatis • Security Gateway DMJ HRIS_`;
           try {
             const wRes = await sendWhatsAppMessage(targetPhone, waMessage, {
               recipientId: employeeId,
@@ -930,7 +930,7 @@ const server = http.createServer(async (req, res) => {
               </table>
 
               <div style="text-align: center; margin-bottom: 24px;">
-                <a href="https://hris.primeprojectx.net" style="display: inline-block; padding: 12px 28px; background: #0066FF; color: #ffffff; text-decoration: none; font-weight: bold; font-size: 13px; border-radius: 8px;">Buka Halaman Login</a>
+                <a href="https://dmjhris.primeprojectx.net" style="display: inline-block; padding: 12px 28px; background: #0066FF; color: #ffffff; text-decoration: none; font-weight: bold; font-size: 13px; border-radius: 8px;">Buka Halaman Login</a>
               </div>
 
               <div style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 11.5px; color: #94a3b8; line-height: 1.5;">
@@ -946,7 +946,7 @@ const server = http.createServer(async (req, res) => {
               toName: displayName,
               subject: `🔐 Password Sementara Akun DMJ HRIS - ${username}`,
               html: emailHtml,
-              text: `Password sementara untuk ${username} adalah: ${tempPassword}. Silakan login di https://hris.primeprojectx.net`,
+              text: `Password sementara untuk ${username} adalah: ${tempPassword}. Silakan login di https://dmjhris.primeprojectx.net`,
               eventType: 'PASSWORD_RESET_NOTIFICATION',
               recipientId: employeeId,
               bypassEnabledCheck: true
