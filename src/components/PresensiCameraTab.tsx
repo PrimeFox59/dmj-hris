@@ -330,6 +330,7 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
   const getWibDateStr = () =>
     new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(rtcService.getServerNow());
   const [todayDateStr, setTodayDateStr] = useState<string>(getWibDateStr);
+  const [localCycleLock, setLocalCycleLock] = useState<{ date: string; checkInTime?: string; checkOutTime?: string } | null>(null);
 
   useEffect(() => {
     const intervalId = setInterval(() => {
@@ -953,8 +954,19 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
     return () => clearInterval(timer);
   }, [userSchedule.cutoffTime, userSchedule.checkOutTime, userSchedule.isFlexible, attendanceAction]);
 
+  const todayCycleRecord = useMemo(
+    () => attendanceHistory.find(a => a.employeeId === currentUser.id && a.date === todayDateStr),
+    [attendanceHistory, currentUser.id, todayDateStr]
+  );
+  const lockedInTime = todayCycleRecord?.checkInTime || (localCycleLock?.date === todayDateStr ? localCycleLock.checkInTime : undefined);
+  const lockedOutTime = todayCycleRecord?.checkOutTime || (localCycleLock?.date === todayDateStr ? localCycleLock.checkOutTime : undefined);
+  const hasCheckedInCycle = Boolean(lockedInTime);
+  const hasCheckedOutCycle = Boolean(lockedOutTime);
+
   // Handler toggle jenis presensi Masuk / Pulang dengan auto-clear keterlambatan & pulang awal
   const handleToggleAttendanceAction = (action: 'CHECK_IN' | 'CHECK_OUT') => {
+    if (action === 'CHECK_IN' && hasCheckedInCycle) return;
+    if (action === 'CHECK_OUT' && hasCheckedOutCycle) return;
     setAttendanceAction(action);
     if (userSchedule.isFlexible) {
       setIsLate(false);
@@ -1056,6 +1068,14 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
   };
 
   const handleOpenAttendance = (action: 'CHECK_IN' | 'CHECK_OUT') => {
+    if (action === 'CHECK_IN' && hasCheckedInCycle) {
+      alert(`Anda sudah melakukan Absen Masuk pada siklus ini (pukul ${lockedInTime}). Hanya diperbolehkan 1x IN per siklus.`);
+      return;
+    }
+    if (action === 'CHECK_OUT' && hasCheckedOutCycle) {
+      alert(`Anda sudah melakukan Absen Pulang pada siklus ini (pukul ${lockedOutTime}). Hanya diperbolehkan 1x OUT per siklus.`);
+      return;
+    }
     if (action === 'CHECK_IN' && openPreviousSession && acknowledgedPrevSessionId !== openPreviousSession.id) {
       setPendingCheckInAfterNotice(true);
       setIsRequirePreviousCheckOutModalOpen(true);
@@ -1855,6 +1875,11 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
         setEarlyReturnNotice(null);
       }
       playSuccessChime();
+      setLocalCycleLock(prev => ({
+        date: todayDateStr,
+        checkInTime: isCheckIn ? (confirmedRecord.checkInTime || prev?.checkInTime) : prev?.checkInTime,
+        checkOutTime: !isCheckIn ? (confirmedRecord.checkOutTime || prev?.checkOutTime) : prev?.checkOutTime,
+      }));
       setSubmittedRecord(confirmedRecord);
       setIsSuccessModalOpen(true);
       setIsAttendanceModalOpen(false);
@@ -1865,7 +1890,14 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
     } catch (submitErr: any) {
       setEarlyReturnNotice(null);
       playDeniedChime();
-      alert(`Gagal menyimpan presensi ke server:\n${submitErr?.message || 'Koneksi terputus atau server tidak merespons.'}\n\nSilakan periksa koneksi internet Anda dan tekan tombol Kirim Presensi lagi.`);
+      const errMsg = submitErr?.message || 'Koneksi terputus atau server tidak merespons.';
+      if (errMsg.includes('Hanya diperbolehkan 1x') || errMsg.includes('sudah melakukan Absen')) {
+        setIsAttendanceModalOpen(false);
+        stopCamera();
+        alert(errMsg);
+      } else {
+        alert(`Gagal menyimpan presensi ke server:\n${errMsg}\n\nSilakan periksa koneksi internet Anda dan tekan tombol Kirim Presensi lagi.`);
+      }
     }
     } finally {
       isSubmittingRef.current = false;
@@ -2301,26 +2333,32 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
+                      disabled={hasCheckedInCycle}
                       onClick={() => handleToggleAttendanceAction('CHECK_IN')}
-                      className={`py-2.5 px-3 rounded-2xl border text-center transition-all cursor-pointer flex items-center justify-center gap-2 ${attendanceAction === 'CHECK_IN'
-                          ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-900/20 font-black border-emerald-400'
-                          : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 font-bold'
+                      className={`py-2.5 px-3 rounded-2xl border text-center transition-all flex items-center justify-center gap-2 ${hasCheckedInCycle
+                          ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-60 font-bold'
+                          : attendanceAction === 'CHECK_IN'
+                            ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-900/20 font-black border-emerald-400 cursor-pointer'
+                            : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 font-bold cursor-pointer'
                         }`}
                     >
-                      <div className={`w-2.5 h-2.5 rounded-full ${attendanceAction === 'CHECK_IN' ? 'bg-white animate-pulse' : 'bg-emerald-500'}`} />
-                      <span>ABSEN MASUK (IN)</span>
+                      <div className={`w-2.5 h-2.5 rounded-full ${hasCheckedInCycle ? 'bg-slate-400' : attendanceAction === 'CHECK_IN' ? 'bg-white animate-pulse' : 'bg-emerald-500'}`} />
+                      <span>{hasCheckedInCycle ? `SUDAH IN (${lockedInTime})` : 'ABSEN MASUK (IN)'}</span>
                     </button>
 
                     <button
                       type="button"
+                      disabled={hasCheckedOutCycle}
                       onClick={() => handleToggleAttendanceAction('CHECK_OUT')}
-                      className={`py-2.5 px-3 rounded-2xl border text-center transition-all cursor-pointer flex items-center justify-center gap-2 ${attendanceAction === 'CHECK_OUT'
-                          ? 'bg-gradient-to-r from-[#FF6B00] to-amber-600 text-white shadow-md shadow-orange-900/20 font-black border-orange-400'
-                          : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 font-bold'
+                      className={`py-2.5 px-3 rounded-2xl border text-center transition-all flex items-center justify-center gap-2 ${hasCheckedOutCycle
+                          ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-60 font-bold'
+                          : attendanceAction === 'CHECK_OUT'
+                            ? 'bg-gradient-to-r from-[#FF6B00] to-amber-600 text-white shadow-md shadow-orange-900/20 font-black border-orange-400 cursor-pointer'
+                            : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 font-bold cursor-pointer'
                         }`}
                     >
-                      <div className={`w-2.5 h-2.5 rounded-full ${attendanceAction === 'CHECK_OUT' ? 'bg-white animate-pulse' : 'bg-[#FF6B00]'}`} />
-                      <span>ABSEN PULANG (OUT)</span>
+                      <div className={`w-2.5 h-2.5 rounded-full ${hasCheckedOutCycle ? 'bg-slate-400' : attendanceAction === 'CHECK_OUT' ? 'bg-white animate-pulse' : 'bg-[#FF6B00]'}`} />
+                      <span>{hasCheckedOutCycle ? `SUDAH OUT (${lockedOutTime})` : 'ABSEN PULANG (OUT)'}</span>
                     </button>
                   </div>
                 </div>
