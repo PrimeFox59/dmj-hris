@@ -1595,6 +1595,26 @@ export function saveAttendance(record) {
     }
   }
 
+  // Strict Single-Cycle Guard (1x IN and 1x OUT per work cycle):
+  if (existing && !record.isHrCorrection) {
+    if (attType === 'CHECK_IN' && existing.checkInTime) {
+      return {
+        success: false,
+        conflict: true,
+        error: `Anda sudah melakukan Absen Masuk pada siklus ini (pukul ${existing.checkInTime}). Hanya diperbolehkan 1x IN per siklus.`,
+        record: prevData
+      };
+    }
+    if (attType === 'CHECK_OUT' && existing.checkOutTime) {
+      return {
+        success: false,
+        conflict: true,
+        error: `Anda sudah melakukan Absen Pulang pada siklus ini (pukul ${existing.checkOutTime}). Hanya diperbolehkan 1x OUT per siklus.`,
+        record: prevData
+      };
+    }
+  }
+
   let finalCheckIn = null;
   let finalCheckOut = null;
   let finalStatus = 'ON_TIME';

@@ -1418,6 +1418,14 @@ const server = http.createServer(async (req, res) => {
           if (result.deduplicated) {
             return sendJson(200, result);
           }
+          if (result.conflict) {
+            return sendJson(409, {
+              success: false,
+              error: result.error,
+              message: result.error,
+              record: result.record
+            });
+          }
           const savedRecord = result.record || body;
 
           // Broadcast approval cleanup & replacement
@@ -1513,6 +1521,14 @@ const server = http.createServer(async (req, res) => {
           const result = saveAttendance(body);
           if (result.deduplicated) {
             return sendJson(200, result);
+          }
+          if (result.conflict) {
+            return sendJson(409, {
+              success: false,
+              error: result.error,
+              message: result.error,
+              record: result.record
+            });
           }
           const savedRecord = result.record || body;
 

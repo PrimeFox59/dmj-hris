@@ -662,6 +662,19 @@ export const QuickAttendancePublicPortal: React.FC<QuickAttendancePublicPortalPr
       const isClockIn = attendanceAction === 'CHECK_IN';
       const existingToday = todayAttendances[emp.id];
 
+      if (isClockIn && existingToday?.checkInTime) {
+        stopCamera();
+        alert(`${emp.name} sudah melakukan Absen Masuk hari ini (pukul ${existingToday.checkInTime}). Hanya diperbolehkan 1x IN per siklus.`);
+        handleResetForNextEmployee();
+        return;
+      }
+      if (!isClockIn && existingToday?.checkOutTime) {
+        stopCamera();
+        alert(`${emp.name} sudah melakukan Absen Pulang hari ini (pukul ${existingToday.checkOutTime}). Hanya diperbolehkan 1x OUT per siklus.`);
+        handleResetForNextEmployee();
+        return;
+      }
+
       // Calculate Late Status
       const isFlexible = Boolean(activeSchedule.isFlexible);
       const [nowH, nowM] = timeStr.split(':').map(Number);
@@ -796,8 +809,9 @@ export const QuickAttendancePublicPortal: React.FC<QuickAttendancePublicPortalPr
         }
       }, 1000);
     } catch (err: any) {
-      alert(`Gagal mencatat presensi: ${err.message || 'Error jaringan'}`);
-      isAutoRecordingRef.current = false;
+      stopCamera();
+      alert(`${err.message || 'Gagal mencatat presensi (Error jaringan)'}`);
+      handleResetForNextEmployee();
     } finally {
       setIsSubmitting(false);
     }
