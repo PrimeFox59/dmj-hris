@@ -3411,15 +3411,33 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
                 <span className={`font-bold px-2 py-0.5 rounded-md font-mono-code text-[11px] ${
                   submittedRecord.attendanceType === 'CHECK_OUT'
                     ? (submittedRecord.isEarlyCheckOut ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800')
-                    : (submittedRecord.status === 'ON_TIME' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800')
+                    : (submittedRecord.status === 'ON_TIME' || submittedRecord.status === 'WFH_APPROVED' || submittedRecord.status === 'DINAS_LUAR'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : submittedRecord.status === 'ALPA'
+                          ? 'bg-rose-100 text-rose-800'
+                          : 'bg-amber-100 text-amber-800')
                 }`}>
                   {submittedRecord.attendanceType === 'CHECK_OUT'
                     ? (submittedRecord.isEarlyCheckOut
                         ? `PULANG LEBIH AWAL (${submittedRecord.earlyCheckOutMinutes}m - APPROVAL PM & HR)`
                         : 'PULANG NORMAL (SELESAI KERJA)')
-                    : (submittedRecord.status === 'ON_TIME'
-                        ? 'TEPAT WAKTU (ON TIME)'
-                        : `TERLAMBAT (${submittedRecord.lateMinutes}m - PENGAJUAN DIAJUKAN KE HR)`)}
+                    : submittedRecord.status === 'ON_TIME'
+                      ? 'TEPAT WAKTU (ON TIME)'
+                      : submittedRecord.status === 'WFH_APPROVED'
+                        ? 'WFH (TEPAT WAKTU)'
+                        : submittedRecord.status === 'OUT_OF_GEOFENCE'
+                          ? (submittedRecord.isLate && (submittedRecord.lateMinutes || 0) > 0
+                              ? `LUAR RADIUS & TERLAMBAT (${submittedRecord.lateMinutes}m - PENGAJUAN HR)`
+                              : 'LUAR RADIUS GEOFENCE (PENGAJUAN DIAJUKAN KE HR)')
+                          : submittedRecord.status === 'DINAS_LUAR_PENDING'
+                            ? 'DINAS LUAR (PENGAJUAN DIAJUKAN KE HR)'
+                            : submittedRecord.status === 'DINAS_LUAR'
+                              ? 'DINAS LUAR (TERVERIFIKASI)'
+                              : submittedRecord.status === 'ALPA'
+                                ? 'TIDAK ABSEN MASUK (APPROVAL PM & HR)'
+                                : submittedRecord.status === 'LATE'
+                                  ? `TERLAMBAT (${submittedRecord.lateMinutes || 0}m - PENGAJUAN DIAJUKAN KE HR)`
+                                  : submittedRecord.status}
                 </span>
               </div>
               <div className="flex justify-between items-center py-0.5">
