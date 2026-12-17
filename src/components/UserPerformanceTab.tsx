@@ -39,7 +39,8 @@ import {
   ApprovalItem,
   SalaryRuleConfig,
   AnnualWorkCalendarConfig,
-  getEffectiveSystemRole
+  getEffectiveSystemRole,
+  canAccessCompensation
 } from '../types';
 import { calculateEmployeePayroll, formatSalaryDisplay } from '../utils/payrollCalculator';
 import { formatLocalYMD } from '../utils/workDateHelper';
@@ -163,11 +164,10 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
   }, [isStaff, selectedProjectId, employees, selectedEmployeeId]);
 
   // =========================================================================
-  // SLIP ACCESS 10-MINUTE WINDOW STATE (FINANCE APPROVAL SYSTEM FOR STAFF)
-  // Sesuai regulasi: Staf biasa hanya dapat melihat nominal THP, gaji & tunjangan
-  // jika request buka slip sudah di-ACC oleh Finance (akses terbuka 10 menit).
+  // STRICT COMPENSATION RBAC (ONLY Finance & Superuser / EMP-001 / Director)
   // =========================================================================
-  const canViewSalaryFreely = currentRole === 'superuser' || currentRole === 'finance' || currentRole === 'admin' || currentUser.id === 'EMP-001' || currentUser.loginId === 'admin' || currentUser.role === 'Director';
+  const canViewSalaryFreely = canAccessCompensation(currentUser);
+  const effectiveShowSalaryNominal = canViewSalaryFreely && showSalaryNominal;
 
   const [currentTimeMs, setCurrentTimeMs] = useState<number>(() => Date.now());
   useEffect(() => {
@@ -192,52 +192,8 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
     if (canViewSalaryFreely) {
       return { isAllowed: true, remainingSeconds: 600, status: 'UNRESTRICTED' as const, approvalItem: null, approverName: 'Finance' };
     }
-
-    const matchingApprovals = approvals.filter(a => 
-      a.type === 'SLIP_ACCESS' && 
-      a.employeeId === activeEmployee.id
-    ).sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
-
-    const latest = matchingApprovals[0];
-    if (!latest) {
-      return { isAllowed: false, remainingSeconds: 0, status: 'NONE' as const, approvalItem: null, approverName: '' };
-    }
-
-    if (latest.status === 'PENDING') {
-      return { isAllowed: false, remainingSeconds: 0, status: 'PENDING' as const, approvalItem: latest, approverName: '' };
-    }
-
-    if (latest.status === 'REJECTED') {
-      return { isAllowed: false, remainingSeconds: 0, status: 'REJECTED' as const, approvalItem: latest, approverName: '' };
-    }
-
-    if (latest.status === 'APPROVED' && latest.slipAccessExpiresAt) {
-      const expiresAt = new Date(latest.slipAccessExpiresAt).getTime();
-      const remainingMs = expiresAt - currentTimeMs;
-      const remainingSec = Math.max(0, Math.floor(remainingMs / 1000));
-
-      if (remainingSec > 0) {
-        return {
-          isAllowed: true,
-          remainingSeconds: remainingSec,
-          status: 'ACTIVE' as const,
-          approvalItem: latest,
-          expiresAt: latest.slipAccessExpiresAt,
-          approverName: latest.financeApprovedBy || latest.reviewedBy || 'Finance'
-        };
-      } else {
-        return {
-          isAllowed: false,
-          remainingSeconds: 0,
-          status: 'EXPIRED' as const,
-          approvalItem: latest,
-          approverName: latest.financeApprovedBy || latest.reviewedBy || 'Finance'
-        };
-      }
-    }
-
-    return { isAllowed: false, remainingSeconds: 0, status: 'NONE' as const, approvalItem: null, approverName: '' };
-  }, [canViewSalaryFreely, approvals, activeEmployee.id, currentTimeMs]);
+    return { isAllowed: false, remainingSeconds: 0, status: 'LOCKED' as const, approvalItem: null, approverName: '' };
+  }, [canViewSalaryFreely]);
 
   // Request Slip Access Modal State & Handlers
   const [isRequestSlipModalOpen, setIsRequestSlipModalOpen] = useState<boolean>(false);
@@ -310,13 +266,12 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
     setTimeout(() => setSlipRequestSuccessMsg(null), 6000);
   };
 
-  // Auto-close open slip modal if 10-minute access window expires
+  // Auto-close open slip modal if unauthorized
   useEffect(() => {
-    if (isSlipModalOpen && !canViewSalaryFreely && !slipAccess.isAllowed) {
+    if (isSlipModalOpen && !canViewSalaryFreely) {
       setIsSlipModalOpen(false);
-      alert('Sesi akses rincian finansial & slip gaji (10 menit) telah berakhir. Data telah dikunci kembali secara otomatis demi privasi dan keamanan data finansial.');
     }
-  }, [isSlipModalOpen, canViewSalaryFreely, slipAccess.isAllowed]);
+  }, [isSlipModalOpen, canViewSalaryFreely]);
 
   // Lock body scroll when modals are open
   useEffect(() => {
@@ -615,28 +570,19 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
 
           {/* Quick Actions */}
           <div className="flex flex-wrap items-center gap-2.5">
-            {slipAccess.isAllowed ? (
+            {canViewSalaryFreely ? (
               <button
                 onClick={() => setIsSlipModalOpen(true)}
                 className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold border border-white/20 backdrop-blur-md transition-all active:scale-95 flex items-center gap-2 cursor-pointer shadow-xs"
               >
                 <Printer className="w-3.5 h-3.5 text-[#00E2B0]" />
                 <span>Cetak Slip Gaji</span>
-                {slipAccess.status === 'ACTIVE' && (
-                  <span className="ml-1 text-[10px] font-mono-code px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
-                    ⏱️ {formatCountdown(slipAccess.remainingSeconds)}
-                  </span>
-                )}
               </button>
             ) : (
-              <button
-                onClick={handleOpenSlipRequestModal}
-                className="px-4 py-2 rounded-xl bg-gradient-to-r from-orange-500 to-[#FF6B00] hover:from-orange-600 hover:to-[#e56000] text-white text-xs font-bold border border-orange-400/30 backdrop-blur-md transition-all active:scale-95 flex items-center gap-2 cursor-pointer shadow-md shadow-orange-500/25"
-                title="Minta izin ke Divisi Finance untuk membuka rincian slip gaji (Akses 10 Menit)"
-              >
-                <Lock className="w-3.5 h-3.5 text-amber-200" />
-                <span>{slipAccess.status === 'PENDING' ? 'Menunggu ACC Finance' : 'Minta Izin Buka Slip'}</span>
-              </button>
+              <div className="px-3.5 py-2 rounded-xl bg-slate-800/80 text-amber-300 text-xs font-bold border border-amber-500/30 flex items-center gap-2">
+                <Lock className="w-3.5 h-3.5 text-amber-400" />
+                <span>Nominal Gaji Terkunci (Khusus Finance)</span>
+              </div>
             )}
           </div>
         </div>
@@ -686,7 +632,7 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
           <div>
             <div className="flex items-center gap-1.5">
               <span className="text-[10px] font-mono-code text-slate-400 block uppercase">Take Home Pay Terkini:</span>
-              {slipAccess.isAllowed ? (
+              {canViewSalaryFreely ? (
                 <button
                   type="button"
                   onClick={toggleSalaryNominal}
@@ -701,34 +647,26 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
                 </span>
               )}
             </div>
-            {slipAccess.isAllowed ? (
+            {canViewSalaryFreely ? (
               <div className="flex items-center gap-2 mt-0.5">
                 <span className="font-black text-[#FF8533] font-mono-code text-sm">
-                  {formatSalaryDisplay(personalPayroll.netSalary, showSalaryNominal)}
+                  {formatSalaryDisplay(personalPayroll.netSalary, effectiveShowSalaryNominal)}
                 </span>
-                {slipAccess.status === 'ACTIVE' && (
-                  <span className="text-[10px] font-mono-code text-emerald-400 font-bold bg-emerald-950/60 px-1.5 py-0.5 rounded border border-emerald-500/30">
-                    ⏱️ {formatCountdown(slipAccess.remainingSeconds)}
-                  </span>
-                )}
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={handleOpenSlipRequestModal}
-                className="font-bold text-amber-400 hover:text-amber-300 font-mono-code text-xs mt-1 flex items-center gap-1 cursor-pointer transition-colors"
-                title="Nominal terkunci. Klik untuk minta izin ke Finance."
-              >
-                <Lock className="w-3 h-3 text-amber-400" />
-                <span>{slipAccess.status === 'PENDING' ? 'Menunggu ACC Finance...' : 'Minta Izin Buka (ACC Finance)'}</span>
-              </button>
+              <div className="font-bold text-amber-300 font-mono-code text-[11px] mt-1 flex items-center gap-1">
+                <Lock className="w-3 h-3 text-amber-400 shrink-0" />
+                <span>Nominal Gaji Terkunci (Khusus Finance)</span>
+              </div>
             )}
           </div>
 
           <div>
             <span className="text-[10px] font-mono-code text-slate-400 block uppercase">Rekening Payroll:</span>
             <span className="font-semibold text-slate-300 truncate block mt-0.5">
-              {activeEmployee.bankAccount?.bankName || 'BCA'} ({activeEmployee.bankAccount?.accountNumber || '-'})
+              {(canViewSalaryFreely || activeEmployee.id === currentUser.id)
+                ? `${activeEmployee.bankAccount?.bankName || 'BCA'} (${activeEmployee.bankAccount?.accountNumber || '-'})`
+                : 'Terkunci (Khusus Finance)'}
             </span>
           </div>
         </div>
@@ -775,7 +713,7 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
                 <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 font-mono-code block">
                   Take Home Pay Bulan Ini
                 </span>
-                {slipAccess.isAllowed ? (
+                {canViewSalaryFreely ? (
                   <button
                     type="button"
                     onClick={toggleSalaryNominal}
@@ -792,15 +730,10 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
                 )}
               </div>
 
-              {slipAccess.isAllowed ? (
+              {canViewSalaryFreely ? (
                 <>
                   <div className="text-xl sm:text-2xl font-black text-slate-900 font-mono-code mt-1 flex items-baseline gap-2">
-                    <span>{formatSalaryDisplay(personalPayroll.netSalary, showSalaryNominal)}</span>
-                    {slipAccess.status === 'ACTIVE' && (
-                      <span className="text-[11px] font-mono-code text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                        ⏱️ {formatCountdown(slipAccess.remainingSeconds)}
-                      </span>
-                    )}
+                    <span>{formatSalaryDisplay(personalPayroll.netSalary, effectiveShowSalaryNominal)}</span>
                   </div>
                   <button
                     onClick={() => setActiveSection('SALARY')}
@@ -814,27 +747,10 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
                   <div className="text-lg sm:text-xl font-bold text-slate-400 font-mono-code mt-1 tracking-wider">
                     Rp ••••••••••
                   </div>
-                  <p className="text-[11px] text-slate-500 mt-1 leading-snug">
-                    {slipAccess.status === 'PENDING'
-                      ? 'Permohonan buka rincian gaji sedang ditinjau Finance'
-                      : 'Nominal disembunyikan. Wajib di-ACC oleh Finance.'}
+                  <p className="text-[11px] font-semibold text-amber-700 mt-1.5 leading-snug flex items-center gap-1">
+                    <Lock className="w-3 h-3 text-amber-600 shrink-0" />
+                    <span>Nominal Gaji Terkunci (Khusus Finance)</span>
                   </p>
-                  <button
-                    onClick={handleOpenSlipRequestModal}
-                    className="mt-2 text-xs font-bold text-[#FF6B00] hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    <Lock className="w-3 h-3" />
-                    <span>
-                      {slipAccess.status === 'PENDING'
-                        ? 'Cek Status ACC Finance'
-                        : slipAccess.status === 'REJECTED'
-                        ? 'Ditolak (Ajukan Ulang)'
-                        : slipAccess.status === 'EXPIRED'
-                        ? 'Akses Berakhir (Buka Lagi)'
-                        : 'Minta Izin Buka Nominal'}
-                    </span>
-                    <ChevronRight className="w-3 h-3" />
-                  </button>
                 </>
               )}
             </div>
@@ -961,7 +877,7 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
                   <TrendingUp className="w-4 h-4 text-emerald-600" />
                   Proyeksi Gaji Periode Ini
                 </h3>
-                {slipAccess.isAllowed ? (
+                {canViewSalaryFreely ? (
                   <button
                     onClick={() => setActiveSection('PROJECTION')}
                     className="text-xs font-bold text-[#FF6B00] hover:underline cursor-pointer"
@@ -979,9 +895,9 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
               <div className="p-4 rounded-2xl bg-gradient-to-r from-orange-50 to-amber-50 border border-orange-200 space-y-2 text-xs">
                 <div className="flex justify-between items-center">
                   <span className="text-slate-600">Estimasi Bersih (THP):</span>
-                  {slipAccess.isAllowed ? (
+                  {canViewSalaryFreely ? (
                     <div className="flex items-center gap-2">
-                      <span className="font-mono-code font-black text-base text-slate-900">{formatSalaryDisplay(personalPayroll.netSalary, showSalaryNominal)}</span>
+                      <span className="font-mono-code font-black text-base text-slate-900">{formatSalaryDisplay(personalPayroll.netSalary, effectiveShowSalaryNominal)}</span>
                       <button
                         onClick={() => setShowSalaryNominal(prev => !prev)}
                         className="p-1 rounded-lg hover:bg-orange-100 text-slate-400 hover:text-[#FF6B00] transition-colors cursor-pointer"
@@ -991,7 +907,10 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
                       </button>
                     </div>
                   ) : (
-                    <span className="font-mono-code font-bold text-slate-400">Rp •••••••••• (Terkunci)</span>
+                    <span className="font-mono-code font-bold text-amber-700 flex items-center gap-1">
+                      <Lock className="w-3 h-3" />
+                      <span>Rp •••••••••• (Khusus Finance)</span>
+                    </span>
                   )}
                 </div>
                 <div className="flex justify-between text-[11px] text-slate-500">
@@ -1002,15 +921,12 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
                   <span>Alokasi Beban Proyek:</span>
                   <span className="font-mono-code text-orange-700 font-bold">{assignedProject?.code || 'DMJ-ENG-01'}</span>
                 </div>
-                {!slipAccess.isAllowed && (
+                {!canViewSalaryFreely && (
                   <div className="pt-2 border-t border-orange-200/60 text-right">
-                    <button
-                      onClick={handleOpenSlipRequestModal}
-                      className="text-[11px] font-bold text-[#FF6B00] hover:underline flex items-center gap-1 ml-auto cursor-pointer"
-                    >
+                    <span className="text-[11px] font-bold text-amber-700 inline-flex items-center gap-1">
                       <Lock className="w-3 h-3" />
-                      <span>{slipAccess.status === 'PENDING' ? 'Menunggu ACC Finance...' : 'Minta Izin Buka Nominal >'}</span>
-                    </button>
+                      <span>Nominal Gaji Terkunci (Khusus Finance)</span>
+                    </span>
                   </div>
                 )}
               </div>
@@ -1237,7 +1153,7 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
       {/* =========================================================================
           TAB CONTENT 2: CEK GAJI & SLIP GAJI
          ========================================================================= */}
-      {activeSection === 'SALARY' && !slipAccess.isAllowed && (
+      {activeSection === 'SALARY' && !canViewSalaryFreely && (
         <div className="glass-card rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-md space-y-6 motion-fade-in-up text-center max-w-2xl mx-auto">
           <div className="w-16 h-16 mx-auto rounded-3xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center shadow-md">
             <Lock className="w-8 h-8 text-amber-600" />
@@ -1245,77 +1161,30 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
 
           <div className="space-y-2">
             <h2 className="text-xl font-black text-slate-900">
-              Rincian Penghasilan & Keuangan Terkunci
+              Nominal Gaji Terkunci (Khusus Finance)
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto leading-relaxed">
-              Sesuai kebijakan privasi data finansial PT Dwi Martha Jaya, rincian upah, tunjangan, potongan pajak, BPJS, dan nominal Take Home Pay staf biasa memerlukan persetujuan (ACC) resmi dari <strong>Divisi Finance</strong>.
+              Sesuai kebijakan privasi & RBAC PT Dwi Martha Jaya, seluruh rincian upah, tunjangan, potongan, dan slip gaji hanya dapat diakses oleh otoritas <strong>Divisi Finance</strong> dan <strong>Superuser / Direksi</strong>.
             </p>
           </div>
 
-          {/* Status Box */}
-          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 text-left space-y-2.5 text-xs">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-              <span className="font-semibold text-slate-600">Status Akses:</span>
-              <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold font-mono-code ${
-                slipAccess.status === 'PENDING'
-                  ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                  : slipAccess.status === 'REJECTED'
-                  ? 'bg-rose-100 text-rose-800 border border-rose-300'
-                  : slipAccess.status === 'EXPIRED'
-                  ? 'bg-slate-200 text-slate-700 border border-slate-300'
-                  : 'bg-blue-100 text-blue-800 border border-blue-300'
-              }`}>
-                {slipAccess.status === 'PENDING'
-                  ? '⏳ MENUNGGU ACC FINANCE'
-                  : slipAccess.status === 'REJECTED'
-                  ? '❌ DITOLAK OLEH FINANCE'
-                  : slipAccess.status === 'EXPIRED'
-                  ? '🔒 SESI AKSES KEDALUWARSA'
-                  : 'BELUM MENGAJUKAN IZIN'}
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 text-left space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-slate-600">Status Akses Kompensasi:</span>
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold font-mono-code bg-amber-100 text-amber-800 border border-amber-300">
+                🔒 TERKUNCI (KHUSUS FINANCE)
               </span>
-            </div>
-
-            <div className="flex items-center justify-between text-slate-600 pt-1">
-              <span>Durasi Akses Setelah ACC:</span>
-              <span className="font-bold text-slate-800 font-mono-code">10 Menit (Auto-Lock)</span>
             </div>
             <div className="flex items-center justify-between text-slate-600">
-              <span>Periode Penggajian:</span>
-              <span className="font-bold text-slate-800">September 2026</span>
+              <span>Nominal Gaji & THP:</span>
+              <span className="font-mono-code font-bold text-slate-500">Rp ••••••••••</span>
             </div>
-
-            {slipAccess.status === 'PENDING' && slipAccess.approvalItem && (
-              <div className="mt-2 p-3 rounded-xl bg-amber-50/80 border border-amber-200/70 text-amber-900 text-[11px]">
-                <p className="font-semibold">Permohonan Anda telah terkirim pada:</p>
-                <p className="font-mono-code text-[10.5px] mt-0.5">
-                  {new Date(slipAccess.approvalItem.submittedAt).toLocaleString('id-ID')} WIB
-                </p>
-                <p className="mt-1 text-slate-600">
-                  Tim Finance sedang memverifikasi permohonan Anda di Approval Hub. Mohon tunggu beberapa saat atau refresh halaman.
-                </p>
-              </div>
-            )}
           </div>
 
-          <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
-            <button
-              onClick={handleOpenSlipRequestModal}
-              className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-[#FF6B00] hover:from-orange-600 hover:to-[#e56000] text-white font-bold text-xs shadow-md shadow-orange-500/20 flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition-all"
-            >
-              <Lock className="w-4 h-4" />
-              <span>
-                {slipAccess.status === 'PENDING'
-                  ? 'Kirim Permohonan Ulang / Tambah Catatan'
-                  : slipAccess.status === 'REJECTED'
-                  ? 'Ajukan Kembali ke Finance'
-                  : slipAccess.status === 'EXPIRED'
-                  ? 'Minta Izin Buka Lagi (10 Menit)'
-                  : 'Minta Izin Buka Slip Gaji ke Finance'}
-              </span>
-            </button>
+          <div className="pt-2 flex items-center justify-center">
             <button
               onClick={() => setActiveSection('OVERVIEW')}
-              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all cursor-pointer"
+              className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all cursor-pointer"
             >
               Kembali ke Ringkasan
             </button>
@@ -1323,7 +1192,7 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
         </div>
       )}
 
-      {activeSection === 'SALARY' && slipAccess.isAllowed && (
+      {activeSection === 'SALARY' && canViewSalaryFreely && (
         <div className="glass-card rounded-3xl p-6 border border-slate-200/80 shadow-md space-y-5 motion-fade-in-up">
           {/* Security & 10-Minute Finance Access Banner */}
           {!canViewSalaryFreely && (
@@ -1418,19 +1287,19 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
                 <div className="p-4 rounded-xl bg-white border border-slate-200 text-center">
                   <span className="text-[10px] font-mono-code font-bold uppercase text-slate-400 block">Total Bruto (Kompensasi)</span>
                   <span className="text-base font-black text-emerald-700 font-mono-code mt-1 block">
-                    {formatSalaryDisplay(personalPayroll.grossSalary, showSalaryNominal)}
+                    {formatSalaryDisplay(personalPayroll.grossSalary, effectiveShowSalaryNominal)}
                   </span>
                 </div>
                 <div className="p-4 rounded-xl bg-white border border-slate-200 text-center">
                   <span className="text-[10px] font-mono-code font-bold uppercase text-slate-400 block">Total Potongan Resmi</span>
                   <span className="text-base font-black text-rose-600 font-mono-code mt-1 block">
-                    -{formatSalaryDisplay(personalPayroll.totalDeductions, showSalaryNominal)}
+                    -{formatSalaryDisplay(personalPayroll.totalDeductions, effectiveShowSalaryNominal)}
                   </span>
                 </div>
                 <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
                   <span className="text-[10px] font-mono-code font-bold uppercase text-emerald-800 block">Gaji Bersih (THP)</span>
                   <span className="text-lg font-black text-emerald-800 font-mono-code mt-1 block">
-                    {formatSalaryDisplay(personalPayroll.netSalary, showSalaryNominal)}
+                    {formatSalaryDisplay(personalPayroll.netSalary, effectiveShowSalaryNominal)}
                   </span>
                 </div>
               </div>
@@ -1448,27 +1317,27 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
                 <div className="space-y-2">
                   <div className="flex justify-between py-1 border-b border-slate-100">
                     <span className="text-slate-600">Gaji Pokok:</span>
-                    <span className="font-mono-code font-bold text-slate-900">{formatSalaryDisplay(personalPayroll.baseSalary, showSalaryNominal)}</span>
+                    <span className="font-mono-code font-bold text-slate-900">{formatSalaryDisplay(personalPayroll.baseSalary, effectiveShowSalaryNominal)}</span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-100">
                     <span className="text-slate-600">Tunjangan Tetap & Jabatan:</span>
-                    <span className="font-mono-code font-bold text-slate-900">{formatSalaryDisplay(personalPayroll.fixedAllowance, showSalaryNominal)}</span>
+                    <span className="font-mono-code font-bold text-slate-900">{formatSalaryDisplay(personalPayroll.fixedAllowance, effectiveShowSalaryNominal)}</span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-100">
                     <span className="text-slate-600">Uang Makan ({personalPayroll.presentDays} Hari Hadir):</span>
-                    <span className="font-mono-code font-bold text-slate-900">{formatSalaryDisplay(personalPayroll.dailyAllowanceTotal, showSalaryNominal)}</span>
+                    <span className="font-mono-code font-bold text-slate-900">{formatSalaryDisplay(personalPayroll.dailyAllowanceTotal, effectiveShowSalaryNominal)}</span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-100">
                     <span className="text-slate-600">Tunjangan Penugasan Proyek Site:</span>
-                    <span className="font-mono-code font-bold text-slate-900">{formatSalaryDisplay(personalPayroll.projectAllowance, showSalaryNominal)}</span>
+                    <span className="font-mono-code font-bold text-slate-900">{formatSalaryDisplay(personalPayroll.projectAllowance, effectiveShowSalaryNominal)}</span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-100 text-orange-700 font-semibold">
                     <span>Upah Lembur ({personalPayroll.overtimeHours} Jam Depnaker):</span>
-                    <span className="font-mono-code font-bold">+{formatSalaryDisplay(personalPayroll.overtimePay, showSalaryNominal)}</span>
+                    <span className="font-mono-code font-bold">+{formatSalaryDisplay(personalPayroll.overtimePay, effectiveShowSalaryNominal)}</span>
                   </div>
                   <div className="flex justify-between pt-2 border-t border-slate-300 font-black text-slate-900 text-sm">
                     <span>Total Penghasilan Bruto:</span>
-                    <span className="font-mono-code text-emerald-700">{formatSalaryDisplay(personalPayroll.grossSalary, showSalaryNominal)}</span>
+                    <span className="font-mono-code text-emerald-700">{formatSalaryDisplay(personalPayroll.grossSalary, effectiveShowSalaryNominal)}</span>
                   </div>
                 </div>
               </div>
@@ -1483,23 +1352,23 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
                 <div className="space-y-2">
                   <div className="flex justify-between py-1 border-b border-slate-100">
                     <span className="text-slate-600">BPJS Ketenagakerjaan (3% JHT/JKK):</span>
-                    <span className="font-mono-code font-bold text-slate-900">{formatSalaryDisplay(personalPayroll.bpjsKetenagakerjaan, showSalaryNominal)}</span>
+                    <span className="font-mono-code font-bold text-slate-900">{formatSalaryDisplay(personalPayroll.bpjsKetenagakerjaan, effectiveShowSalaryNominal)}</span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-100">
                     <span className="text-slate-600">BPJS Kesehatan (1%):</span>
-                    <span className="font-mono-code font-bold text-slate-900">{formatSalaryDisplay(personalPayroll.bpjsKesehatan, showSalaryNominal)}</span>
+                    <span className="font-mono-code font-bold text-slate-900">{formatSalaryDisplay(personalPayroll.bpjsKesehatan, effectiveShowSalaryNominal)}</span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-100">
                     <span className="text-slate-600">Estimasi PPh 21 (PTKP: {personalPayroll.ptkpStatus || 'TK/0'}):</span>
-                    <span className="font-mono-code font-bold text-slate-900">{formatSalaryDisplay(personalPayroll.pph21, showSalaryNominal)}</span>
+                    <span className="font-mono-code font-bold text-slate-900">{formatSalaryDisplay(personalPayroll.pph21, effectiveShowSalaryNominal)}</span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-100 text-rose-700">
                     <span>Denda Keterlambatan Tanpa Izin:</span>
-                    <span className="font-mono-code font-bold">-{formatSalaryDisplay(personalPayroll.unapprovedLateDeduction, showSalaryNominal)}</span>
+                    <span className="font-mono-code font-bold">-{formatSalaryDisplay(personalPayroll.unapprovedLateDeduction, effectiveShowSalaryNominal)}</span>
                   </div>
                   <div className="flex justify-between pt-2 border-t border-slate-300 font-black text-slate-900 text-sm">
                     <span>Total Potongan:</span>
-                    <span className="font-mono-code text-rose-700">-{formatSalaryDisplay(personalPayroll.totalDeductions, showSalaryNominal)}</span>
+                    <span className="font-mono-code text-rose-700">-{formatSalaryDisplay(personalPayroll.totalDeductions, effectiveShowSalaryNominal)}</span>
                   </div>
                 </div>
 
@@ -1508,7 +1377,7 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
                   <div>
                     <span className="text-[10px] font-mono-code uppercase font-bold text-emerald-800">GAJI BERSIH (TAKE HOME PAY):</span>
                     <div className="text-lg sm:text-xl font-black text-emerald-800 font-mono-code">
-                      {formatSalaryDisplay(personalPayroll.netSalary, showSalaryNominal)}
+                      {formatSalaryDisplay(personalPayroll.netSalary, effectiveShowSalaryNominal)}
                     </div>
                   </div>
                   <span className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-bold font-mono-code">
@@ -1819,32 +1688,24 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
               </div>
             </div>
 
-            {!slipAccess.isAllowed ? (
+            {!canViewSalaryFreely ? (
               <div className="p-6 rounded-2xl bg-slate-850/90 border border-slate-700 text-center space-y-3">
                 <div className="w-10 h-10 mx-auto rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center border border-amber-500/20">
                   <Lock className="w-5 h-5" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold text-white">Nominal Simulator Gaji & Lembur Terkunci</h4>
+                  <h4 className="text-sm font-bold text-white">Nominal Gaji Terkunci (Khusus Finance)</h4>
                   <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
-                    Kalkulasi proyeksi THP memerlukan izin resmi Finance. Silakan ajukan permohonan buka rincian slip gaji untuk membuka simulator finansial.
+                    Kalkulasi proyeksi THP & simulator nominal gaji hanya dapat diakses oleh Divisi Finance dan Superuser.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleOpenSlipRequestModal}
-                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-orange-500 to-[#FF6B00] text-white text-xs font-bold shadow-md shadow-orange-500/20 inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>{slipAccess.status === 'PENDING' ? 'Permohonan Menunggu ACC Finance...' : 'Minta Izin Buka Nominal ke Finance'}</span>
-                </button>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-slate-800 text-xs">
                 <div className="p-3 rounded-2xl bg-slate-850">
                   <span className="text-[10px] text-slate-400 block font-mono-code">Estimasi Tambahan Upah Lembur:</span>
                   <span className="text-base font-black text-[#00E2B0] font-mono-code mt-0.5 block">
-                    +{formatSalaryDisplay(simulatedAdditionalOtPay, showSalaryNominal)}
+                    +{formatSalaryDisplay(simulatedAdditionalOtPay, effectiveShowSalaryNominal)}
                   </span>
                   <span className="text-[9px] text-slate-500">Formula Depnaker 1/173 Upah Pokok</span>
                 </div>
@@ -1852,7 +1713,7 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
                 <div className="p-3 rounded-2xl bg-slate-850">
                   <span className="text-[10px] text-slate-400 block font-mono-code">Gaji Bersih Saat Ini:</span>
                   <span className="text-base font-black text-slate-300 font-mono-code mt-0.5 block">
-                    {formatSalaryDisplay(personalPayroll.netSalary, showSalaryNominal)}
+                    {formatSalaryDisplay(personalPayroll.netSalary, effectiveShowSalaryNominal)}
                   </span>
                   <span className="text-[9px] text-slate-500">Periode berjalan</span>
                 </div>
@@ -1860,7 +1721,7 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
                 <div className="p-3 rounded-2xl bg-orange-950/60 border border-orange-500/40">
                   <span className="text-[10px] text-[#FF8533] block font-mono-code font-bold uppercase">PROYEKSI GAJI BERSIH BARU:</span>
                   <span className="text-lg font-black text-[#FF6B00] font-mono-code mt-0.5 block">
-                    {formatSalaryDisplay(projectedNetSalary, showSalaryNominal)}
+                    {formatSalaryDisplay(projectedNetSalary, effectiveShowSalaryNominal)}
                   </span>
                   <span className="text-[9px] text-emerald-400 font-semibold">
                     Potensi kenaikan +{personalPayroll.netSalary > 0 ? Math.round((simulatedAdditionalOtPay / personalPayroll.netSalary) * 100) : 0}%
@@ -1877,7 +1738,7 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
       {/* =========================================================================
           MODAL: CETAK SLIP GAJI RESMI DMJ HRIS
          ========================================================================= */}
-      {isSlipModalOpen && typeof document !== 'undefined' && createPortal(
+      {isSlipModalOpen && canViewSalaryFreely && typeof document !== 'undefined' && createPortal(
         <div 
           className="fixed inset-0 z-[9999] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in"
           onClick={() => setIsSlipModalOpen(false)}
@@ -1991,27 +1852,27 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
                 </h4>
                 <div className="flex justify-between py-0.5">
                   <span className="text-slate-600">Gaji Pokok:</span>
-                  <span className="font-mono-code font-semibold">{formatSalaryDisplay(personalPayroll.baseSalary, showSalaryNominal)}</span>
+                  <span className="font-mono-code font-semibold">{formatSalaryDisplay(personalPayroll.baseSalary, effectiveShowSalaryNominal)}</span>
                 </div>
                 <div className="flex justify-between py-0.5">
                   <span className="text-slate-600">Tunjangan Tetap / Jabatan:</span>
-                  <span className="font-mono-code font-semibold">{formatSalaryDisplay(personalPayroll.fixedAllowance, showSalaryNominal)}</span>
+                  <span className="font-mono-code font-semibold">{formatSalaryDisplay(personalPayroll.fixedAllowance, effectiveShowSalaryNominal)}</span>
                 </div>
                 <div className="flex justify-between py-0.5">
                   <span className="text-slate-600">Uang Makan ({personalPayroll.presentDays} Hari):</span>
-                  <span className="font-mono-code font-semibold">{formatSalaryDisplay(personalPayroll.dailyAllowanceTotal, showSalaryNominal)}</span>
+                  <span className="font-mono-code font-semibold">{formatSalaryDisplay(personalPayroll.dailyAllowanceTotal, effectiveShowSalaryNominal)}</span>
                 </div>
                 <div className="flex justify-between py-0.5">
                   <span className="text-slate-600">Tunjangan Penugasan Proyek:</span>
-                  <span className="font-mono-code font-semibold">{formatSalaryDisplay(personalPayroll.projectAllowance, showSalaryNominal)}</span>
+                  <span className="font-mono-code font-semibold">{formatSalaryDisplay(personalPayroll.projectAllowance, effectiveShowSalaryNominal)}</span>
                 </div>
                 <div className="flex justify-between py-0.5 text-orange-700 font-medium">
                   <span>Upah Lembur ({personalPayroll.overtimeHours} Jam Depnaker):</span>
-                  <span className="font-mono-code font-bold">+{formatSalaryDisplay(personalPayroll.overtimePay, showSalaryNominal)}</span>
+                  <span className="font-mono-code font-bold">+{formatSalaryDisplay(personalPayroll.overtimePay, effectiveShowSalaryNominal)}</span>
                 </div>
                 <div className="flex justify-between pt-1.5 border-t border-slate-200 font-bold text-slate-900">
                   <span>Total Penghasilan Bruto:</span>
-                  <span className="font-mono-code">{formatSalaryDisplay(personalPayroll.grossSalary, showSalaryNominal)}</span>
+                  <span className="font-mono-code">{formatSalaryDisplay(personalPayroll.grossSalary, effectiveShowSalaryNominal)}</span>
                 </div>
               </div>
 
@@ -2022,25 +1883,25 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
                 </h4>
                 <div className="flex justify-between py-0.5">
                   <span className="text-slate-600">BPJS Ketenagakerjaan (3%):</span>
-                  <span className="font-mono-code font-semibold">{formatSalaryDisplay(personalPayroll.bpjsKetenagakerjaan, showSalaryNominal)}</span>
+                  <span className="font-mono-code font-semibold">{formatSalaryDisplay(personalPayroll.bpjsKetenagakerjaan, effectiveShowSalaryNominal)}</span>
                 </div>
                 <div className="flex justify-between py-0.5">
                   <span className="text-slate-600">BPJS Kesehatan (1%):</span>
-                  <span className="font-mono-code font-semibold">{formatSalaryDisplay(personalPayroll.bpjsKesehatan, showSalaryNominal)}</span>
+                  <span className="font-mono-code font-semibold">{formatSalaryDisplay(personalPayroll.bpjsKesehatan, effectiveShowSalaryNominal)}</span>
                 </div>
                 <div className="flex justify-between py-0.5">
                   <span className="text-slate-600">Pajak Penghasilan (PPh 21 • PTKP: {personalPayroll.ptkpStatus || 'TK/0'}):</span>
-                  <span className="font-mono-code font-semibold">{formatSalaryDisplay(personalPayroll.pph21, showSalaryNominal)}</span>
+                  <span className="font-mono-code font-semibold">{formatSalaryDisplay(personalPayroll.pph21, effectiveShowSalaryNominal)}</span>
                 </div>
                 {personalPayroll.unapprovedLateDeduction > 0 && (
                   <div className="flex justify-between py-0.5 text-rose-600">
                     <span>Sanksi Keterlambatan ({personalPayroll.lateDays} Hari):</span>
-                    <span className="font-mono-code font-semibold">-{formatSalaryDisplay(personalPayroll.unapprovedLateDeduction, showSalaryNominal)}</span>
+                    <span className="font-mono-code font-semibold">-{formatSalaryDisplay(personalPayroll.unapprovedLateDeduction, effectiveShowSalaryNominal)}</span>
                   </div>
                 )}
                 <div className="flex justify-between pt-1.5 border-t border-slate-200 font-bold text-slate-900">
                   <span>Total Potongan:</span>
-                  <span className="font-mono-code text-rose-600">-{formatSalaryDisplay(personalPayroll.totalDeductions, showSalaryNominal)}</span>
+                  <span className="font-mono-code text-rose-600">-{formatSalaryDisplay(personalPayroll.totalDeductions, effectiveShowSalaryNominal)}</span>
                 </div>
               </div>
             </div>
@@ -2052,7 +1913,7 @@ export const UserPerformanceTab: React.FC<UserPerformanceTabProps> = ({
                   PENGHASILAN BERSIH DITERIMA (TAKE HOME PAY)
                 </span>
                 <div className="text-xl sm:text-2xl font-black text-emerald-900 font-mono-code">
-                  {formatSalaryDisplay(personalPayroll.netSalary, showSalaryNominal)}
+                  {formatSalaryDisplay(personalPayroll.netSalary, effectiveShowSalaryNominal)}
                 </div>
               </div>
               <div className="text-right text-[11px] font-mono-code text-slate-500">

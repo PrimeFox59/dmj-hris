@@ -43,7 +43,7 @@ import {
   INITIAL_APPROVALS,
   INITIAL_SALARY_RULES
 } from './data/mockData';
-import { Employee, AttendanceRecord, AttendanceMode, AttendanceStatus, ApprovalItem, Project, SalaryRuleConfig, getEffectiveSystemRole, isHrEmployee, isFinanceEmployee, AuthUser, canAccessProjectModule, isProjectManager, AnnualWorkCalendarConfig, BiometricProfile } from './types';
+import { Employee, AttendanceRecord, AttendanceMode, AttendanceStatus, ApprovalItem, Project, SalaryRuleConfig, getEffectiveSystemRole, isHrEmployee, isFinanceEmployee, canAccessCompensation, AuthUser, canAccessProjectModule, isProjectManager, AnnualWorkCalendarConfig, BiometricProfile } from './types';
 import { 
   isItemWithinUserAuthority, 
   getActionablePendingCount, 
@@ -934,6 +934,10 @@ export function App() {
       setActiveTab('dashboard');
       setDashboardSubView('performance');
     }
+    if (!canAccessCompensation(targetEmp) && activeTab === 'salary_rules') {
+      setActiveTab('dashboard');
+      setDashboardSubView('hris');
+    }
     if (targetRole === 'staff') {
       if (activeTab === 'system_settings' || activeTab === 'salary_rules' || activeTab === 'audit' || activeTab === 'wa_gateway' || activeTab === 'email_smtp' || activeTab === 'work_calendar') {
         setActiveTab('dashboard');
@@ -1065,6 +1069,11 @@ export function App() {
           return;
         }
       }
+    }
+
+    if (tabId === 'salary_rules' && !canAccessCompensation(currentUser)) {
+      showLiveToast('Akses Terbatas: Pengaturan Aturan Gaji hanya untuk Finance dan Superuser', 'warn');
+      return;
     }
 
     if (tabId === 'system_settings' || tabId === 'salary_rules' || tabId === 'wa_gateway' || tabId === 'email_smtp') {
@@ -2202,7 +2211,7 @@ export function App() {
           />
         )}
 
-        {(activeTab === 'system_settings' || activeTab === 'salary_rules' || activeTab === 'wa_gateway' || activeTab === 'email_smtp') && (
+        {(activeTab === 'system_settings' || (activeTab === 'salary_rules' && canAccessCompensation(currentUser)) || activeTab === 'wa_gateway' || activeTab === 'email_smtp') && (
           <SalaryRulesTab
             currentUser={currentUser}
             employees={employees}

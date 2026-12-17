@@ -25,7 +25,7 @@ import {
   Eye,
   EyeOff
 } from 'lucide-react';
-import { Employee, Project, AttendanceRecord, ApprovalItem, SalaryRuleConfig, AnnualWorkCalendarConfig, getEffectiveSystemRole } from '../types';
+import { Employee, Project, AttendanceRecord, ApprovalItem, SalaryRuleConfig, AnnualWorkCalendarConfig, getEffectiveSystemRole, canAccessCompensation, isFinanceEmployee } from '../types';
 import { formatSalaryDisplay } from '../utils/payrollCalculator';
 import { HrisTimelineChart } from './HrisTimelineChart';
 import { FinanceTimelineChart } from './FinanceTimelineChart';
@@ -62,12 +62,13 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 }) => {
   const currentRole = getEffectiveSystemRole(currentUser);
   const isStaff = currentRole === 'staff';
-  const isFinance = currentRole === 'finance';
-  const isFinanceOrSuper = isFinance || currentRole === 'superuser';
+  const isFinance = isFinanceEmployee(currentUser);
+  const isFinanceOrSuper = canAccessCompensation(currentUser);
 
   const defaultSubView = isStaff ? 'performance' : isFinance ? 'finance' : (initialSubView === 'finance' && !isFinanceOrSuper ? 'hris' : initialSubView);
   const [subView, setSubView] = useState<'hris' | 'finance' | 'performance'>(defaultSubView);
   const [showFinanceNominal, setShowFinanceNominal] = useState<boolean>(false);
+  const effectiveShowFinanceNominal = isFinanceOrSuper && showFinanceNominal;
 
   useEffect(() => {
     if (isStaff) {
@@ -620,7 +621,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 </div>
               </div>
               <div className="text-xl sm:text-2xl font-black text-emerald-700 font-mono-code">
-                {formatSalaryDisplay(totalNetPayrollDisbursement, showFinanceNominal)}
+                {formatSalaryDisplay(totalNetPayrollDisbursement, effectiveShowFinanceNominal)}
               </div>
               <div className="mt-2 text-xs text-slate-500 flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
@@ -639,7 +640,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 </div>
               </div>
               <div className="text-xl sm:text-2xl font-black text-indigo-600 font-mono-code">
-                {formatSalaryDisplay(totalAllowances, showFinanceNominal)}
+                {formatSalaryDisplay(totalAllowances, effectiveShowFinanceNominal)}
               </div>
               <div className="mt-2 text-xs text-slate-500">
                 Tunjangan Tetap, Jabatan & Uang Harian
@@ -657,7 +658,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 </div>
               </div>
               <div className="text-xl sm:text-2xl font-black text-slate-900 font-mono-code">
-                {totalAllocatedBudget > 0 ? formatSalaryDisplay(totalAllocatedBudget, showFinanceNominal) : 'Belum Ditentukan (TBD)'}
+                {totalAllocatedBudget > 0 ? formatSalaryDisplay(totalAllocatedBudget, effectiveShowFinanceNominal) : 'Belum Ditentukan (TBD)'}
               </div>
               <div className="mt-2 text-xs text-slate-500">
                 Terbagi ke {projects.length} Proyek Operasional Aktif
@@ -679,7 +680,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               </div>
               <div className="mt-2 text-xs text-slate-500 font-semibold">
                 {totalAllocatedBudget > 0
-                  ? `Sisa Cadangan: ${formatSalaryDisplay(totalAllocatedBudget - totalActualLaborCost, showFinanceNominal)}`
+                  ? `Sisa Cadangan: ${formatSalaryDisplay(totalAllocatedBudget - totalActualLaborCost, effectiveShowFinanceNominal)}`
                   : 'Sisa Cadangan: Menunggu Penetapan Nilai Kontrak'}
               </div>
             </div>
@@ -688,6 +689,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
           {/* INTERACTIVE TIMELINE CHART FOR FINANCE */}
           <FinanceTimelineChart
+            currentUser={currentUser}
             projects={projects}
             employees={employees}
             salaryRules={salaryRules}
@@ -746,12 +748,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                         <div className="flex justify-between">
                           <span className="text-slate-500">Budget Awal:</span>
                           <span className="font-bold text-slate-800 font-mono-code">
-                            {hasBudget ? formatSalaryDisplay(proj.allocatedBudget, showFinanceNominal) : <span className="text-slate-400 font-sans italic text-[11px]">Belum Ditentukan (TBD)</span>}
+                            {hasBudget ? formatSalaryDisplay(proj.allocatedBudget, effectiveShowFinanceNominal) : <span className="text-slate-400 font-sans italic text-[11px]">Belum Ditentukan (TBD)</span>}
                           </span>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-slate-500">Realisasi Saat Ini:</span>
-                          <span className="font-black text-emerald-700 font-mono-code">{formatSalaryDisplay(proj.actualLaborCost, showFinanceNominal)}</span>
+                          <span className="font-black text-emerald-700 font-mono-code">{formatSalaryDisplay(proj.actualLaborCost, effectiveShowFinanceNominal)}</span>
                         </div>
                       </div>
 
@@ -798,20 +800,20 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 <div className="space-y-2 text-xs">
                   <div className="flex justify-between items-center py-1 border-b border-slate-100">
                     <span className="text-slate-600">Gaji Pokok Karyawan</span>
-                    <span className="font-bold text-slate-900 font-mono-code">{formatSalaryDisplay(totalBaseSalary, showFinanceNominal)}</span>
+                    <span className="font-bold text-slate-900 font-mono-code">{formatSalaryDisplay(totalBaseSalary, effectiveShowFinanceNominal)}</span>
                   </div>
                   <div className="flex justify-between items-center py-1 border-b border-slate-100">
                     <span className="text-slate-600">Tunjangan Tetap & Jabatan</span>
-                    <span className="font-bold text-slate-900 font-mono-code">{formatSalaryDisplay(employees.reduce((acc, e) => acc + e.fixedAllowance, 0), showFinanceNominal)}</span>
+                    <span className="font-bold text-slate-900 font-mono-code">{formatSalaryDisplay(employees.reduce((acc, e) => acc + e.fixedAllowance, 0), effectiveShowFinanceNominal)}</span>
                   </div>
                   <div className="flex justify-between items-center py-1 border-b border-slate-100">
                     <span className="text-slate-600">Uang Makan / Harian</span>
-                    <span className="font-bold text-slate-900 font-mono-code">{formatSalaryDisplay(employees.reduce((acc, e) => acc + (e.dailyAllowance * 22), 0), showFinanceNominal)}</span>
+                    <span className="font-bold text-slate-900 font-mono-code">{formatSalaryDisplay(employees.reduce((acc, e) => acc + (e.dailyAllowance * 22), 0), effectiveShowFinanceNominal)}</span>
                   </div>
                   
                   <div className="flex justify-between items-center py-1.5 font-black text-slate-900 text-xs">
                     <span>Total Beban Bruto</span>
-                    <span className="font-mono-code">{formatSalaryDisplay(totalGrossPayroll, showFinanceNominal)}</span>
+                    <span className="font-mono-code">{formatSalaryDisplay(totalGrossPayroll, effectiveShowFinanceNominal)}</span>
                   </div>
                 </div>
               </div>

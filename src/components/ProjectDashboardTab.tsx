@@ -37,7 +37,7 @@ import {
   Crown,
   EyeOff
 } from 'lucide-react';
-import { Project, Employee, AttendanceRecord, ApprovalItem, SalaryRuleConfig, SystemRole, getEffectiveSystemRole, getEmployeeAssignedProjects } from '../types';
+import { Project, Employee, AttendanceRecord, ApprovalItem, SalaryRuleConfig, SystemRole, getEffectiveSystemRole, canAccessCompensation, getEmployeeAssignedProjects } from '../types';
 import { HrisTimelineChart } from './HrisTimelineChart';
 import { formatSalaryDisplay } from '../utils/payrollCalculator';
 
@@ -78,6 +78,7 @@ export const ProjectDashboardTab: React.FC<ProjectDashboardTabProps> = ({
     (project.projectAdminNames && currentUser.name && project.projectAdminNames.some(n => n.toLowerCase().trim() === currentUser.name.toLowerCase().trim()))
   );
   const isPmOrAdmin = isProjectManager || isProjectAdminUser;
+  const canViewCompensation = canAccessCompensation(currentUser);
   const canViewFinancials = currentRole === 'admin' || currentRole === 'hr' || currentRole === 'finance' || currentRole === 'superuser' || isPmOrAdmin;
   const canManageProject = currentRole === 'admin' || currentRole === 'hr' || currentRole === 'superuser' || isPmOrAdmin;
   const isStaff = !canViewFinancials;
@@ -101,7 +102,9 @@ export const ProjectDashboardTab: React.FC<ProjectDashboardTabProps> = ({
   }, [isSlipModalOpen]);
 
   const [showProjectNominal, setShowProjectNominal] = useState<boolean>(false);
-  const formatIDR = (val: number) => formatSalaryDisplay(val, showProjectNominal);
+  const effectiveShowProjectNominal = canViewCompensation && showProjectNominal;
+  const formatIDR = (val: number) => formatSalaryDisplay(val, effectiveShowProjectNominal);
+  const formatCompIDR = (val: number) => (canViewCompensation ? formatIDR(val) : 'Rp ••••••••');
 
   // Filter assigned personnel for this specific project (Supports Multi-Project)
   const assignedEmployees = useMemo(() => {
@@ -282,7 +285,7 @@ export const ProjectDashboardTab: React.FC<ProjectDashboardTabProps> = ({
 
           {/* Right: Fast Project Switcher + Actions */}
           <div className="flex items-center gap-2.5 flex-wrap">
-            {canViewFinancials && (
+            {canViewCompensation && (
               <button
                 onClick={() => setShowProjectNominal(prev => !prev)}
                 className={`px-3 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
@@ -446,14 +449,20 @@ export const ProjectDashboardTab: React.FC<ProjectDashboardTabProps> = ({
                 </div>
               </div>
               <div className="text-xl sm:text-2xl font-black text-slate-900 font-mono-code">
-                {formatIDR(actualLaborCost)}
+                {canViewCompensation ? formatCompIDR(actualLaborCost) : 'Rp ••••••••'}
               </div>
               <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500 font-mono-code">
-                <span>Burn:</span>
-                <strong className={`${burnRatePercent > 90 ? 'text-rose-600' : burnRatePercent > 70 ? 'text-amber-600' : 'text-emerald-600'}`}>
-                  {burnRatePercent}%
-                </strong>
-                <span>dari pagu</span>
+                {canViewCompensation ? (
+                  <>
+                    <span>Burn:</span>
+                    <strong className={`${burnRatePercent > 90 ? 'text-rose-600' : burnRatePercent > 70 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                      {burnRatePercent}%
+                    </strong>
+                    <span>dari pagu</span>
+                  </>
+                ) : (
+                  <span className="text-amber-700 font-bold">Khusus Finance</span>
+                )}
               </div>
             </div>
 
@@ -468,16 +477,20 @@ export const ProjectDashboardTab: React.FC<ProjectDashboardTabProps> = ({
                 </div>
               </div>
               <div className="text-xl sm:text-2xl font-black text-emerald-700 font-mono-code">
-                {formatIDR(remainingBudget)}
+                {canViewCompensation ? formatCompIDR(remainingBudget) : 'Rp ••••••••'}
               </div>
-              <div className="w-full bg-slate-100 rounded-full h-1.5 mt-2 overflow-hidden">
-                <div
-                  className={`h-full rounded-full ${
-                    burnRatePercent > 90 ? 'bg-rose-500' : burnRatePercent > 70 ? 'bg-amber-500' : 'bg-emerald-500'
-                  }`}
-                  style={{ width: `${Math.min(100, burnRatePercent)}%` }}
-                />
-              </div>
+              {canViewCompensation ? (
+                <div className="w-full bg-slate-100 rounded-full h-1.5 mt-2 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${
+                      burnRatePercent > 90 ? 'bg-rose-500' : burnRatePercent > 70 ? 'bg-amber-500' : 'bg-emerald-500'
+                    }`}
+                    style={{ width: `${Math.min(100, burnRatePercent)}%` }}
+                  />
+                </div>
+              ) : (
+                <p className="text-[11px] text-amber-700 font-bold font-mono-code mt-1">Khusus Finance</p>
+              )}
             </div>
           </>
         ) : (
@@ -598,8 +611,8 @@ export const ProjectDashboardTab: React.FC<ProjectDashboardTabProps> = ({
                       <p className="text-[11px] text-slate-500 font-sans">Total base salary seluruh {assignedEmployees.length} personel di site</p>
                     </div>
                     <div className="text-right">
-                      <div className="text-sm font-black text-slate-900">{formatIDR(totalBaseSalary)}</div>
-                      <div className="text-[10px] text-slate-400">Per Bulan</div>
+                      <div className="text-sm font-black text-slate-900">{formatCompIDR(totalBaseSalary)}</div>
+                      <div className="text-[10px] text-slate-400">{canViewCompensation ? 'Per Bulan' : 'Khusus Finance'}</div>
                     </div>
                   </div>
 
@@ -997,7 +1010,7 @@ export const ProjectDashboardTab: React.FC<ProjectDashboardTabProps> = ({
 
                           {/* Financial or department details */}
                           <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs font-mono-code">
-                            {canViewFinancials ? (
+                            {canViewCompensation ? (
                               <>
                                 <div>
                                   <span className="text-slate-400 text-[11px] font-sans block">
@@ -1005,11 +1018,11 @@ export const ProjectDashboardTab: React.FC<ProjectDashboardTabProps> = ({
                                   </span>
                                   {isMulti && (
                                     <span className="text-[9.5px] text-slate-400 font-sans">
-                                      Total Gaji: {formatIDR(emp.baseSalary)}
+                                      Total Gaji: {formatCompIDR(emp.baseSalary)}
                                     </span>
                                   )}
                                 </div>
-                                <span className="font-black text-slate-800 text-right">{formatIDR(allocatedBase)}</span>
+                                <span className="font-black text-slate-800 text-right">{formatCompIDR(allocatedBase)}</span>
                               </>
                             ) : (
                               <>
@@ -1260,38 +1273,47 @@ export const ProjectDashboardTab: React.FC<ProjectDashboardTabProps> = ({
 
             {/* Estimasi Slip Gaji Proyek */}
             <div className="space-y-3 font-mono-code">
-              <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider">
-                Estimasi Slip Gaji Bulan Ini ({project.code})
-              </h4>
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider">
+                  Estimasi Slip Gaji Bulan Ini ({project.code})
+                </h4>
+                {!canViewCompensation && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                    Khusus Finance
+                  </span>
+                )}
+              </div>
               
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="text-slate-500 font-sans">Gaji Pokok:</span>
-                  <span className="font-bold text-slate-800">{formatIDR(selectedMember.baseSalary)}</span>
+                  <span className="font-bold text-slate-800">{formatCompIDR(selectedMember.baseSalary)}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-500 font-sans">Tunjangan Jabatan:</span>
-                  <span className="font-bold text-slate-800">{formatIDR(selectedMember.fixedAllowance || 0)}</span>
+                  <span className="font-bold text-slate-800">{formatCompIDR(selectedMember.fixedAllowance || 0)}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-500 font-sans">Tunjangan Penugasan Site:</span>
                   <span className="font-bold text-blue-700">
-                    {formatIDR((project.customRules?.allowance?.dailySiteAllowance || 0) * 22)}
+                    {formatCompIDR((project.customRules?.allowance?.dailySiteAllowance || 0) * 22)}
                   </span>
                 </div>
                 <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-sm">
                   <span className="font-black text-slate-900 font-sans">Estimasi Take-Home Pay:</span>
                   <span className="font-black text-emerald-700">
-                    {formatIDR((selectedMember.baseSalary || 0) + (selectedMember.fixedAllowance || 0) + ((project.customRules?.allowance?.dailySiteAllowance || 0) * 22))}
+                    {formatCompIDR((selectedMember.baseSalary || 0) + (selectedMember.fixedAllowance || 0) + ((project.customRules?.allowance?.dailySiteAllowance || 0) * 22))}
                   </span>
                 </div>
               </div>
 
-              <div className="text-right text-[11px] text-slate-500">
-                <p className="font-semibold text-slate-700">{selectedMember.bankAccount?.bankName || 'BCA'}</p>
-                <p>No: {selectedMember.bankAccount?.accountNumber || '-'}</p>
-                <p>A.n: {selectedMember.bankAccount?.accountHolder || selectedMember.name}</p>
-              </div>
+              {canViewCompensation && (
+                <div className="text-right text-[11px] text-slate-500">
+                  <p className="font-semibold text-slate-700">{selectedMember.bankAccount?.bankName || 'BCA'}</p>
+                  <p>No: {selectedMember.bankAccount?.accountNumber || '-'}</p>
+                  <p>A.n: {selectedMember.bankAccount?.accountHolder || selectedMember.name}</p>
+                </div>
+              )}
             </div>
 
             {/* Actions */}

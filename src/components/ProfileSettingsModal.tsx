@@ -34,7 +34,7 @@ import {
   Users,
   Bell
 } from 'lucide-react';
-import { Employee, getEffectiveSystemRole, AuthUser, BiometricProfile, Project } from '../types';
+import { Employee, getEffectiveSystemRole, canAccessCompensation, AuthUser, BiometricProfile, Project } from '../types';
 import { api } from '../services/api';
 import { BiometricEnrollmentModal } from './BiometricEnrollmentModal';
 import { normalizeMaritalStatus, resolvePtkpStatus, getPtkpDetails, PTKP_OPTIONS } from '../utils/taxHelper';
@@ -211,6 +211,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   if (!isOpen) return null;
 
   const currentRole = getEffectiveSystemRole(currentUser);
+  const canEditBankAccount = canAccessCompensation(currentUser);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -218,7 +219,17 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
     setProfileSuccessMsg(null);
     setProfileErrorMsg(null);
 
-    const profileData = {
+    const profileData: {
+      id: string;
+      name: string;
+      phone: string;
+      email: string;
+      maritalStatus: string;
+      dependents: number;
+      ptkpStatus: string;
+      npwpNumber: string;
+      bankAccount?: { bankName: string; accountNumber: string; accountHolder: string };
+    } = {
       id: currentUser.id,
       name: name.trim(),
       phone: phone.trim(),
@@ -227,11 +238,15 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
       dependents: Number(dependents),
       ptkpStatus,
       npwpNumber: npwpNumber.trim(),
-      bankAccount: {
-        bankName,
-        accountNumber: accountNumber.trim(),
-        accountHolder: accountHolder.trim() || name.trim()
-      }
+      ...(canEditBankAccount
+        ? {
+            bankAccount: {
+              bankName,
+              accountNumber: accountNumber.trim(),
+              accountHolder: accountHolder.trim() || name.trim()
+            }
+          }
+        : {})
     };
 
     try {
@@ -544,15 +559,28 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
 
                 {/* Bank Account Details */}
                 <div className="pt-3 border-t border-slate-100">
-                  <label className="block text-xs font-bold text-slate-700 mb-2">
-                    Rekening Bank untuk Payroll & Gaji Pokok
-                  </label>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <label className="block text-xs font-bold text-slate-700">
+                      Rekening Bank untuk Payroll & Gaji Pokok
+                    </label>
+                    {!canEditBankAccount && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                        <Lock className="w-3 h-3 text-amber-600" />
+                        <span>Hanya Finance / Superuser yang dapat mengubah rekening payroll</span>
+                      </span>
+                    )}
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <select
                         value={bankName}
                         onChange={(e) => setBankName(e.target.value)}
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/40 bg-white"
+                        disabled={!canEditBankAccount}
+                        className={`w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold focus:outline-none ${
+                          canEditBankAccount
+                            ? 'text-slate-800 focus:ring-2 focus:ring-[#FF6B00]/40 bg-white'
+                            : 'bg-slate-100 text-slate-500 cursor-not-allowed'
+                        }`}
                       >
                         <option value="BCA">BCA (Bank Central Asia)</option>
                         <option value="Mandiri">Bank Mandiri</option>
@@ -568,8 +596,14 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                         type="text"
                         value={accountNumber}
                         onChange={(e) => setAccountNumber(e.target.value)}
+                        disabled={!canEditBankAccount}
+                        readOnly={!canEditBankAccount}
                         placeholder="Nomor Rekening"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-mono-code font-bold focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/40 bg-white"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-mono-code font-bold focus:outline-none ${
+                          canEditBankAccount
+                            ? 'focus:ring-2 focus:ring-[#FF6B00]/40 bg-white'
+                            : 'bg-slate-100 text-slate-500 cursor-not-allowed'
+                        }`}
                       />
                     </div>
                     <div>
@@ -577,8 +611,14 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                         type="text"
                         value={accountHolder}
                         onChange={(e) => setAccountHolder(e.target.value)}
+                        disabled={!canEditBankAccount}
+                        readOnly={!canEditBankAccount}
                         placeholder="Atas Nama Pemilik"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/40 bg-white"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none ${
+                          canEditBankAccount
+                            ? 'focus:ring-2 focus:ring-[#FF6B00]/40 bg-white'
+                            : 'bg-slate-100 text-slate-500 cursor-not-allowed'
+                        }`}
                       />
                     </div>
                   </div>

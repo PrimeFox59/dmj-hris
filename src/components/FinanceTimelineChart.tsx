@@ -23,10 +23,11 @@ import {
   ArrowRight,
   Users
 } from 'lucide-react';
-import { Project, Employee, SalaryRuleConfig, getEmployeeAssignedProjects } from '../types';
+import { Project, Employee, SalaryRuleConfig, getEmployeeAssignedProjects, canAccessCompensation } from '../types';
 import { formatSalaryDisplay } from '../utils/payrollCalculator';
 
 interface FinanceTimelineChartProps {
+  currentUser?: Employee | null;
   projects: Project[];
   employees: Employee[];
   salaryRules: SalaryRuleConfig;
@@ -46,15 +47,18 @@ interface FinancialMilestone {
 }
 
 export const FinanceTimelineChart: React.FC<FinanceTimelineChartProps> = ({
+  currentUser,
   projects,
   employees,
   salaryRules,
   onNavigateToTab
 }) => {
+  const canViewFinance = canAccessCompensation(currentUser);
   const [selectedProjectId, setSelectedProjectId] = useState<string>('ALL');
   const [scrubberDay, setScrubberDay] = useState<number>(8); // Defaults to Day 8 (Today: Sep 8)
   const [selectedMilestone, setSelectedMilestone] = useState<FinancialMilestone | null>(null);
   const [showChartNominal, setShowChartNominal] = useState<boolean>(false);
+  const effectiveShowChartNominal = canViewFinance && showChartNominal;
   const chartRef = useRef<HTMLDivElement>(null);
   const chartInstance = useRef<echarts.ECharts | null>(null);
 
@@ -348,7 +352,7 @@ export const FinanceTimelineChart: React.FC<FinanceTimelineChartProps> = ({
               </div>
               <div style="display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; font-size: 11px;">
                 <span style="color: #94A3B8;">Komitmen Kas:</span>
-                <span style="font-weight: bold; color: #34D399; font-size: 12px;">${formatSalaryDisplay(cash, showChartNominal)}</span>
+                <span style="font-weight: bold; color: #34D399; font-size: 12px;">${formatSalaryDisplay(cash, effectiveShowChartNominal)}</span>
               </div>
               <div style="display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; font-size: 11px;">
                 <span style="color: #94A3B8;">Progres Siklus:</span>
@@ -392,7 +396,7 @@ export const FinanceTimelineChart: React.FC<FinanceTimelineChartProps> = ({
       yAxis: [
         {
           type: 'value',
-          name: showChartNominal ? 'Komitmen Kas (Rp)' : 'Komitmen Kas',
+          name: effectiveShowChartNominal ? 'Komitmen Kas (Rp)' : 'Komitmen Kas',
           nameTextStyle: { color: '#64748B', fontSize: 10, fontFamily: 'monospace' },
           splitLine: { lineStyle: { color: '#F1F5F9', type: 'dashed' } },
           axisLabel: {
@@ -400,7 +404,7 @@ export const FinanceTimelineChart: React.FC<FinanceTimelineChartProps> = ({
             fontSize: 10,
             fontFamily: 'monospace',
             formatter: (val: number) => {
-              if (!showChartNominal) return 'Rp •••••';
+              if (!effectiveShowChartNominal) return 'Rp •••••';
               if (val >= 1000000000) return `Rp ${(val / 1000000000).toFixed(1)} M`;
               if (val >= 1000000) return `Rp ${(val / 1000000).toFixed(0)} Jt`;
               if (val >= 1000) return `Rp ${(val / 1000).toFixed(0)} Rb`;
@@ -544,7 +548,7 @@ export const FinanceTimelineChart: React.FC<FinanceTimelineChartProps> = ({
         }
       }
     });
-  }, [curvePoints, activeNetDisbursement, milestones, scrubberDay, showChartNominal]);
+  }, [curvePoints, activeNetDisbursement, milestones, scrubberDay, effectiveShowChartNominal]);
 
   // Synchronize tooltip highlight when scrubberDay changes
   useEffect(() => {
@@ -612,19 +616,21 @@ export const FinanceTimelineChart: React.FC<FinanceTimelineChartProps> = ({
 
         {/* Unified Toolbar: Privacy Toggle + Project Filter */}
         <div className="flex items-center gap-2.5 flex-wrap self-start lg:self-center">
-          <button
-            type="button"
-            onClick={() => setShowChartNominal(prev => !prev)}
-            className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 transition-all cursor-pointer shadow-2xs ${
-              showChartNominal
-                ? 'bg-orange-50 text-[#FF6B00] border-orange-200'
-                : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300'
-            }`}
-            title="Buka / Tutup sensor angka nominal arus kas"
-          >
-            {showChartNominal ? <EyeOff className="w-3.5 h-3.5 text-slate-400" /> : <Eye className="w-3.5 h-3.5 text-[#FF6B00]" />}
-            <span>{showChartNominal ? 'Sembunyikan Nominal' : 'Tampilkan Nominal'}</span>
-          </button>
+          {canViewFinance && (
+            <button
+              type="button"
+              onClick={() => setShowChartNominal(prev => !prev)}
+              className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 transition-all cursor-pointer shadow-2xs ${
+                showChartNominal
+                  ? 'bg-orange-50 text-[#FF6B00] border-orange-200'
+                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300'
+              }`}
+              title="Buka / Tutup sensor angka nominal arus kas"
+            >
+              {showChartNominal ? <EyeOff className="w-3.5 h-3.5 text-slate-400" /> : <Eye className="w-3.5 h-3.5 text-[#FF6B00]" />}
+              <span>{showChartNominal ? 'Sembunyikan Nominal' : 'Tampilkan Nominal'}</span>
+            </button>
+          )}
 
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200/90 text-xs shadow-2xs">
             <Building2 className="w-4 h-4 text-[#FF6B00] shrink-0" />
@@ -657,7 +663,7 @@ export const FinanceTimelineChart: React.FC<FinanceTimelineChartProps> = ({
               <Banknote className="w-4 h-4 text-[#FF6B00]" />
             </div>
             <div className="text-xl font-black text-slate-900 font-mono-code mt-0.5 tracking-tight">
-              {formatSalaryDisplay(activeNetDisbursement, showChartNominal)}
+              {formatSalaryDisplay(activeNetDisbursement, effectiveShowChartNominal)}
             </div>
           </div>
           <div className="mt-2.5 pt-2 border-t border-orange-200/50 flex items-center justify-between text-[10.5px]">
@@ -679,8 +685,8 @@ export const FinanceTimelineChart: React.FC<FinanceTimelineChartProps> = ({
             </div>
             <div className="text-xl font-black text-emerald-950 font-mono-code mt-0.5 tracking-tight">
               {activeProject
-                ? ((activeProject.allocatedBudget || 0) > 0 ? formatSalaryDisplay(activeProject.allocatedBudget, showChartNominal) : 'Belum Ditentukan (TBD)')
-                : (totalAllocatedBudget > 0 ? formatSalaryDisplay(totalAllocatedBudget, showChartNominal) : 'Belum Ditentukan (TBD)')}
+                ? ((activeProject.allocatedBudget || 0) > 0 ? formatSalaryDisplay(activeProject.allocatedBudget, effectiveShowChartNominal) : 'Belum Ditentukan (TBD)')
+                : (totalAllocatedBudget > 0 ? formatSalaryDisplay(totalAllocatedBudget, effectiveShowChartNominal) : 'Belum Ditentukan (TBD)')}
             </div>
           </div>
           <div className="mt-2.5 pt-2 border-t border-emerald-200/50 flex items-center justify-between text-[10.5px]">
@@ -701,7 +707,7 @@ export const FinanceTimelineChart: React.FC<FinanceTimelineChartProps> = ({
               <Zap className="w-4 h-4 text-amber-600" />
             </div>
             <div className="text-xl font-black text-amber-950 font-mono-code mt-0.5 tracking-tight">
-              {formatSalaryDisplay(projectFinancials.estimatedOvertime + projectFinancials.fixedAllowance, showChartNominal)}
+              {formatSalaryDisplay(projectFinancials.estimatedOvertime + projectFinancials.fixedAllowance, effectiveShowChartNominal)}
             </div>
           </div>
           <div className="mt-2.5 pt-2 border-t border-amber-200/50 flex items-center justify-between text-[10.5px]">
@@ -734,7 +740,7 @@ export const FinanceTimelineChart: React.FC<FinanceTimelineChartProps> = ({
           </div>
           <div className="mt-2.5 pt-2 border-t border-blue-200/50 flex items-center justify-between text-[10.5px]">
             <span className="text-slate-500 font-medium">Realisasi Beban Gaji:</span>
-            <span className="font-bold text-blue-900 font-mono-code">{formatSalaryDisplay(activeGrossSalary, showChartNominal)}</span>
+            <span className="font-bold text-blue-900 font-mono-code">{formatSalaryDisplay(activeGrossSalary, effectiveShowChartNominal)}</span>
           </div>
         </div>
       </div>
@@ -766,7 +772,7 @@ export const FinanceTimelineChart: React.FC<FinanceTimelineChartProps> = ({
                   )}
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Akumulasi Komitmen Kas: <strong className="text-emerald-700 font-mono-code font-bold">{formatSalaryDisplay(currentScrubbedCash, showChartNominal)}</strong>
+                  Akumulasi Komitmen Kas: <strong className="text-emerald-700 font-mono-code font-bold">{formatSalaryDisplay(currentScrubbedCash, effectiveShowChartNominal)}</strong>
                 </p>
               </div>
             </div>
@@ -849,7 +855,7 @@ export const FinanceTimelineChart: React.FC<FinanceTimelineChartProps> = ({
             <div className="flex items-center gap-3">
               <span className="flex items-center gap-1.5 text-slate-600">
                 <span className="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
-                Awal Periode: <strong className="text-slate-800">{showChartNominal ? 'Rp 0' : 'Rp ••••••••'}</strong>
+                Awal Periode: <strong className="text-slate-800">{effectiveShowChartNominal ? 'Rp 0' : 'Rp ••••••••'}</strong>
               </span>
               <span className="text-slate-300">|</span>
               <span className="flex items-center gap-1.5 text-orange-600">
@@ -860,7 +866,7 @@ export const FinanceTimelineChart: React.FC<FinanceTimelineChartProps> = ({
             <div className="flex items-center gap-3">
               <span className="text-[#FF6B00] font-black flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#FF6B00] animate-pulse"></span>
-                Puncak Disbursement: {formatSalaryDisplay(activeNetDisbursement, showChartNominal)} (Tgl 25)
+                Puncak Disbursement: {formatSalaryDisplay(activeNetDisbursement, effectiveShowChartNominal)} (Tgl 25)
               </span>
             </div>
           </div>
@@ -996,11 +1002,11 @@ export const FinanceTimelineChart: React.FC<FinanceTimelineChartProps> = ({
                     </span>
                     <div className="text-right">
                       <span className="font-black text-slate-900 block">
-                        {formatSalaryDisplay(item.allocatedBase, showChartNominal)}
+                        {formatSalaryDisplay(item.allocatedBase, effectiveShowChartNominal)}
                       </span>
                       {isMulti && (
                         <span className="text-[9px] text-slate-400 block">
-                          Total: {formatSalaryDisplay(item.emp.baseSalary, showChartNominal)}
+                          Total: {formatSalaryDisplay(item.emp.baseSalary, effectiveShowChartNominal)}
                         </span>
                       )}
                     </div>
@@ -1076,7 +1082,7 @@ export const FinanceTimelineChart: React.FC<FinanceTimelineChartProps> = ({
                   <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] font-mono-code">
                     <span className="text-slate-400">Komitmen Kas:</span>
                     <span className="font-bold text-slate-800">
-                      {m.estAmount > 0 ? formatSalaryDisplay(m.estAmount, showChartNominal) : 'Non-Cash Task'}
+                      {m.estAmount > 0 ? formatSalaryDisplay(m.estAmount, effectiveShowChartNominal) : 'Non-Cash Task'}
                     </span>
                   </div>
                 </div>
@@ -1103,7 +1109,7 @@ export const FinanceTimelineChart: React.FC<FinanceTimelineChartProps> = ({
                     {b.bank}
                   </span>
                   <div className="text-base font-black text-slate-900 font-mono-code mt-1 tracking-tight">
-                    {formatSalaryDisplay(b.total, showChartNominal)}
+                    {formatSalaryDisplay(b.total, effectiveShowChartNominal)}
                   </div>
                 </div>
                 <div className="mt-2.5 pt-2 border-t border-slate-200/60 flex items-center justify-between text-[10px]">
@@ -1149,7 +1155,7 @@ export const FinanceTimelineChart: React.FC<FinanceTimelineChartProps> = ({
               <div className="flex justify-between">
                 <span className="text-slate-500">Estimasi Pengeluaran Kas:</span>
                 <span className="font-mono-code font-black text-emerald-700">
-                  {selectedMilestone.estAmount > 0 ? formatSalaryDisplay(selectedMilestone.estAmount, showChartNominal) : 'Non-Cash Task'}
+                  {selectedMilestone.estAmount > 0 ? formatSalaryDisplay(selectedMilestone.estAmount, effectiveShowChartNominal) : 'Non-Cash Task'}
                 </span>
               </div>
               <div className="flex justify-between">

@@ -45,7 +45,7 @@ import {
   Clock,
   Plus
 } from 'lucide-react';
-import { Employee, Project, SystemRole, UserRole, getEffectiveSystemRole, BiometricProfile, WorkLocationType, NonLokalLeaveConfig, EmployeeNote } from '../types';
+import { Employee, Project, SystemRole, UserRole, getEffectiveSystemRole, canAccessCompensation, BiometricProfile, WorkLocationType, NonLokalLeaveConfig, EmployeeNote } from '../types';
 import { formatSalaryDisplay } from '../utils/payrollCalculator';
 import { normalizeMaritalStatus, resolvePtkpStatus, getPtkpDetails, PTKP_OPTIONS, formatPtkpBadge } from '../utils/taxHelper';
 import { api } from '../services/api';
@@ -98,7 +98,7 @@ export const EmployeeManagementTab: React.FC<EmployeeManagementTabProps> = ({
   const isStaff = currentRole === 'staff';
   const isSuperuser = currentRole === 'superuser';
   const isFinance = currentRole === 'finance';
-  const isFinanceOrSuper = isFinance || isSuperuser;
+  const isFinanceOrSuper = canAccessCompensation(currentUser);
   const isHR = currentRole === 'hr' || currentRole === 'admin' || isSuperuser;
 
   // PRIVACY MASKING STATE (Default: HIDE)
@@ -437,17 +437,14 @@ export const EmployeeManagementTab: React.FC<EmployeeManagementTabProps> = ({
     const diffs: string[] = [];
     if (editingEmployee) {
       if (isFinanceOrSuper) {
-        if (Number(editingEmployee.baseSalary) !== Number(baseSalary)) {
-          diffs.push(`Gaji Pokok: Rp ${Number(editingEmployee.baseSalary || 0).toLocaleString('id-ID')} ➔ Rp ${Number(baseSalary || 0).toLocaleString('id-ID')}`);
-        }
-        if (Number(editingEmployee.fixedAllowance) !== Number(fixedAllowance)) {
-          diffs.push(`Tunjangan Tetap: Rp ${Number(editingEmployee.fixedAllowance || 0).toLocaleString('id-ID')} ➔ Rp ${Number(fixedAllowance || 0).toLocaleString('id-ID')}`);
-        }
-        if (Number(editingEmployee.dailyAllowance) !== Number(dailyAllowance)) {
-          diffs.push(`Uang Harian: Rp ${Number(editingEmployee.dailyAllowance || 0).toLocaleString('id-ID')} ➔ Rp ${Number(dailyAllowance || 0).toLocaleString('id-ID')}`);
-        }
-        if ((editingEmployee.bankAccount?.accountNumber || '').trim() !== accountNumber.trim() || (editingEmployee.bankAccount?.bankName || '').trim() !== bankName.trim()) {
-          diffs.push(`Rekening: ${editingEmployee.bankAccount?.bankName || '-'} ${editingEmployee.bankAccount?.accountNumber || '-'} ➔ ${bankName} ${accountNumber}`);
+        const hasCompDiff =
+          Number(editingEmployee.baseSalary) !== Number(baseSalary) ||
+          Number(editingEmployee.fixedAllowance) !== Number(fixedAllowance) ||
+          Number(editingEmployee.dailyAllowance) !== Number(dailyAllowance) ||
+          (editingEmployee.bankAccount?.accountNumber || '').trim() !== accountNumber.trim() ||
+          (editingEmployee.bankAccount?.bankName || '').trim() !== bankName.trim();
+        if (hasCompDiff) {
+          diffs.push('Parameter kompensasi/rekening diperbarui (Khusus Finance)');
         }
       }
       if ((editingEmployee.position || '').trim() !== (position || '').trim()) {
@@ -528,9 +525,9 @@ export const EmployeeManagementTab: React.FC<EmployeeManagementTabProps> = ({
       employmentType,
       joinDate: joinDateForm || (editingEmployee ? editingEmployee.joinDate : new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' })),
       assignedProjectId,
-      baseSalary: isFinanceOrSuper ? Number(baseSalary) : (editingEmployee ? editingEmployee.baseSalary : Number(baseSalary)),
-      fixedAllowance: isFinanceOrSuper ? Number(fixedAllowance) : (editingEmployee ? editingEmployee.fixedAllowance : Number(fixedAllowance)),
-      dailyAllowance: isFinanceOrSuper ? Number(dailyAllowance) : (editingEmployee ? editingEmployee.dailyAllowance : Number(dailyAllowance)),
+      baseSalary: isFinanceOrSuper ? Number(baseSalary) : (editingEmployee ? editingEmployee.baseSalary : 0),
+      fixedAllowance: isFinanceOrSuper ? Number(fixedAllowance) : (editingEmployee ? editingEmployee.fixedAllowance : 0),
+      dailyAllowance: isFinanceOrSuper ? Number(dailyAllowance) : (editingEmployee ? editingEmployee.dailyAllowance : 0),
       leaveQuota: calculateTenure(joinDateForm).isEligibleForAnnualLeave ? Number(leaveQuota) : 0,
       usedLeave: editingEmployee ? editingEmployee.usedLeave : 0,
       maritalStatus: maritalStatusForm,
@@ -556,9 +553,9 @@ export const EmployeeManagementTab: React.FC<EmployeeManagementTabProps> = ({
         accountNumber,
         accountHolder: accountHolder || name
       } : (editingEmployee?.bankAccount || {
-        bankName,
-        accountNumber,
-        accountHolder: accountHolder || name
+        bankName: '',
+        accountNumber: '',
+        accountHolder: name
       })
     };
 
@@ -1498,7 +1495,7 @@ export const EmployeeManagementTab: React.FC<EmployeeManagementTabProps> = ({
                   )}
                 </div>
                 <div className="text-[10px] text-slate-400">
-                  {isHR ? 'Ubah profil, divisi, gaji & timeline note' : 'Ubah profil, divisi & gaji'}
+                  {isFinanceOrSuper ? 'Ubah profil, divisi, gaji & timeline note' : isHR ? 'Ubah profil, divisi & timeline note' : 'Ubah profil & divisi'}
                 </div>
               </div>
             </button>
@@ -2369,12 +2366,17 @@ export const EmployeeManagementTab: React.FC<EmployeeManagementTabProps> = ({
 
                               {item.changesSummary && (
                                 <div className="bg-blue-50/80 px-2 py-1 rounded-lg border border-blue-100 text-[10px] text-blue-800 font-mono-code">
-                                  <span className="font-bold">⚡ Deteksi Perubahan:</span> {item.changesSummary}
+                                  <span className="font-bold">⚡ Deteksi Perubahan:</span>{' '}
+                                  {isFinanceOrSuper
+                                    ? item.changesSummary
+                                    : item.changesSummary.replace(/(Gaji Pokok|Tunjangan Tetap|Uang Harian|Rekening):[^•]+/gi, '$1: [Terkunci - Khusus Finance]')}
                                 </div>
                               )}
 
                               <p className="text-xs text-slate-700 whitespace-pre-line leading-relaxed font-sans">
-                                {item.note}
+                                {isFinanceOrSuper
+                                  ? item.note
+                                  : String(item.note || '').replace(/(Gaji Pokok|Tunjangan Tetap|Uang Harian|Rekening):[^•\n]+/gi, '$1: [Terkunci - Khusus Finance]')}
                               </p>
                             </div>
                           </div>

@@ -45,6 +45,7 @@ import {
   ProjectGeofenceRule,
   SystemRole,
   getEffectiveSystemRole,
+  canAccessCompensation,
   getEmployeeAssignedProjects
 } from '../types';
 import { formatSalaryDisplay } from '../utils/payrollCalculator';
@@ -73,6 +74,7 @@ export const ProjectManagementTab: React.FC<ProjectManagementTabProps> = ({
 }) => {
   const currentRole: SystemRole = getEffectiveSystemRole(currentUser);
   const canManage = currentRole === 'admin' || currentRole === 'hr' || currentRole === 'superuser';
+  const canViewCompensation = canAccessCompensation(currentUser);
   const canViewFinancials = canManage || currentRole === 'finance';
   const isStaff = !canViewFinancials;
 
@@ -81,6 +83,7 @@ export const ProjectManagementTab: React.FC<ProjectManagementTabProps> = ({
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'PLANNING' | 'COMPLETED'>('ALL');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [showBudgetNominal, setShowBudgetNominal] = useState<boolean>(false);
+  const effectiveShowBudget = canViewCompensation && showBudgetNominal;
 
   // Modal State for Project Editing / Creation
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -504,10 +507,10 @@ export const ProjectManagementTab: React.FC<ProjectManagementTabProps> = ({
                 </div>
               </div>
               <div className="text-xl sm:text-2xl font-black text-[#FF6B00] font-mono-code truncate">
-                {formatSalaryDisplay(stats.totalLaborCost, showBudgetNominal)}
+                {canViewCompensation ? formatSalaryDisplay(stats.totalLaborCost, effectiveShowBudget) : 'Rp ••••••••'}
               </div>
               <div className="mt-2 text-xs text-emerald-600 font-semibold">
-                {((stats.totalLaborCost / (stats.totalBudget || 1)) * 100).toFixed(1)}% Penyerapan Anggaran
+                {canViewCompensation ? `${((stats.totalLaborCost / (stats.totalBudget || 1)) * 100).toFixed(1)}% Penyerapan Anggaran` : 'Khusus Finance'}
               </div>
             </div>
           </>
@@ -596,7 +599,7 @@ export const ProjectManagementTab: React.FC<ProjectManagementTabProps> = ({
 
         {/* Search Input & Privacy Toggle */}
         <div className="flex items-center gap-2 w-full sm:w-auto">
-          {canViewFinancials && (
+          {canViewCompensation && (
             <button
               onClick={() => setShowBudgetNominal(prev => !prev)}
               className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 ${
@@ -734,7 +737,7 @@ export const ProjectManagementTab: React.FC<ProjectManagementTabProps> = ({
                         <div className="text-[10px] text-slate-400 font-mono-code font-bold uppercase">Pagu Anggaran</div>
                         <div className="text-base font-black text-slate-900 font-mono-code">
                           {hasBudget ? (
-                            formatSalaryDisplay(proj.allocatedBudget, showBudgetNominal)
+                            formatSalaryDisplay(proj.allocatedBudget, effectiveShowBudget)
                           ) : (
                             <span className="text-xs text-slate-400 font-sans font-medium italic">Belum Ditentukan (TBD)</span>
                           )}
@@ -814,8 +817,8 @@ export const ProjectManagementTab: React.FC<ProjectManagementTabProps> = ({
                       <div className="flex justify-between items-center text-xs mb-1.5">
                         <span className="text-slate-500">Realisasi Biaya Upah:</span>
                         <span className="font-bold text-slate-900 font-mono-code">
-                          {formatSalaryDisplay(laborCost, showBudgetNominal)}{' '}
-                          <span className="text-slate-400 font-normal">({hasBudget ? `${budgetUsedPct}%` : 'TBD'})</span>
+                          {canViewCompensation ? formatSalaryDisplay(laborCost, effectiveShowBudget) : 'Rp ••••••••'}{' '}
+                          <span className="text-slate-400 font-normal">({canViewCompensation ? (hasBudget ? `${budgetUsedPct}%` : 'TBD') : 'Khusus Finance'})</span>
                         </span>
                       </div>
                       <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
@@ -1509,7 +1512,7 @@ export const ProjectManagementTab: React.FC<ProjectManagementTabProps> = ({
                                               ⚡ Multi-Proyek ({prjs.length} Proyek)
                                             </span>
                                             <span className="text-[10px] text-purple-900 dark:text-purple-200 font-semibold font-mono-code">
-                                              Beban 1/{prjs.length}: {formatSalaryDisplay(Math.round((emp!.baseSalary || 0) / prjs.length), showBudgetNominal)}
+                                              Beban 1/{prjs.length}: {canViewCompensation ? formatSalaryDisplay(Math.round((emp!.baseSalary || 0) / prjs.length), effectiveShowBudget) : 'Rp ••••••••'}
                                             </span>
                                             <span className="text-[9.5px] text-slate-500 dark:text-slate-400">
                                               (Terlibat: {prjs.map(p => p.code || p.id).join(', ')})

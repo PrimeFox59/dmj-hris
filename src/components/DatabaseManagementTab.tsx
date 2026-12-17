@@ -30,8 +30,8 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { api } from '../services/api';
-import { Employee, Project, getEffectiveSystemRole } from '../types';
-import { canAccessDatabaseModule, isFinanceEmployee } from '../utils/approvalAuthorityHelper';
+import { Employee, Project, getEffectiveSystemRole, canAccessCompensation } from '../types';
+import { canAccessDatabaseModule } from '../utils/approvalAuthorityHelper';
 
 interface DatabaseManagementTabProps {
   currentUser?: Employee;
@@ -52,7 +52,7 @@ export const DatabaseManagementTab: React.FC<DatabaseManagementTabProps> = ({
   showToast
 }) => {
   const effectiveRole = getEffectiveSystemRole(currentUser);
-  const isFinanceOrSuper = effectiveRole === 'finance' || effectiveRole === 'superuser' || isFinanceEmployee(currentUser);
+  const isFinanceOrSuper = canAccessCompensation(currentUser);
   const canAccess = canAccessDatabaseModule(currentUser, effectiveRole);
 
   // Database Telemetry State

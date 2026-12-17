@@ -33,6 +33,36 @@ if (!fs.existsSync(dataDir)) {
 
 let dbInstance: DatabaseSync | null = null;
 
+export function canAccessCompensationDb(user: any): boolean {
+  if (!user) return false;
+  const empId = String(user.employeeId || user.id || '').trim();
+  if (empId === 'EMP-001' || empId === 'EMP-015' || empId === 'EMP-045') return true;
+  const sysRole = String(user.systemRole || user.system_role || '').toLowerCase().trim();
+  const role = String(user.role || '').toLowerCase().trim();
+  if (sysRole === 'superuser' || sysRole === 'finance') return true;
+  if (role.includes('director') || role === 'finance') return true;
+  return false;
+}
+
+export function sanitizeEmployeeCompensation<T extends Record<string, any>>(emp: T, viewerUser: any = null, keepOwnBank = true): T {
+  if (!emp || typeof emp !== 'object') return emp;
+  if (canAccessCompensationDb(viewerUser)) return emp;
+
+  const viewerEmpId = String(viewerUser?.employeeId || viewerUser?.id || '').trim();
+  const isSelf = Boolean(keepOwnBank && viewerEmpId && emp.id === viewerEmpId);
+  const sanitized: any = {
+    ...emp,
+    baseSalary: 0,
+    fixedAllowance: 0,
+    dailyAllowance: 0,
+    projectAllowance: 0
+  };
+  if (!isSelf) {
+    sanitized.bankAccount = { bankName: '', accountNumber: '', accountHolder: '' };
+  }
+  return sanitized;
+}
+
 export function getDatabase(): DatabaseSync {
   if (!dbInstance) {
     dbInstance = new DatabaseSync(dbPath);
@@ -498,7 +528,7 @@ export function seedInitialData(db: DatabaseSync) {
 // CRUD Query Functions
 // ==========================================
 
-export function getAllData() {
+export function getAllData(targetUser: any = null) {
   const db = getDatabase();
 
   const employees: Employee[] = (db.prepare('SELECT data_json FROM employees ORDER BY name ASC;').all() as any[])
@@ -509,7 +539,7 @@ export function getAllData() {
         const { samples, ...cleanBiometric } = emp.biometric;
         emp.biometric = { ...cleanBiometric, hasSamples: true };
       }
-      return emp;
+      return sanitizeEmployeeCompensation(emp, targetUser, true);
     });
 
   const projects: Project[] = (db.prepare('SELECT data_json FROM projects ORDER BY code ASC;').all() as any[])
@@ -1183,8 +1213,29 @@ export function updateApproval(
   return { success: true, item };
 }
 
-export function saveEmployee(emp: Employee) {
+export function saveEmployee(emp: Employee, operatorUser: any = null) {
   const db = getDatabase();
+
+  // Fail-closed compensation & bank account safeguard: ONLY Finance & Superuser can mutate salary/bank fields
+  if (!canAccessCompensationDb(operatorUser)) {
+    const existingComp = (db.prepare('SELECT baseSalary, fixedAllowance, dailyAllowance, bankAccount, data_json FROM employees WHERE id = ?;').get(emp.id) as any);
+    if (existingComp) {
+      let exComp: any = {};
+      try { exComp = JSON.parse(existingComp.data_json); } catch (e) {}
+      emp.baseSalary = exComp.baseSalary !== undefined ? exComp.baseSalary : (existingComp.baseSalary ?? 0);
+      emp.fixedAllowance = exComp.fixedAllowance !== undefined ? exComp.fixedAllowance : (existingComp.fixedAllowance ?? 0);
+      emp.dailyAllowance = exComp.dailyAllowance !== undefined ? exComp.dailyAllowance : (existingComp.dailyAllowance ?? 0);
+      if (exComp.projectAllowance !== undefined) emp.projectAllowance = exComp.projectAllowance;
+      else delete emp.projectAllowance;
+      emp.bankAccount = exComp.bankAccount || (existingComp.bankAccount ? JSON.parse(existingComp.bankAccount) : { bankName: '', accountNumber: '', accountHolder: '' });
+    } else {
+      emp.baseSalary = 0;
+      emp.fixedAllowance = 0;
+      emp.dailyAllowance = 0;
+      delete emp.projectAllowance;
+      emp.bankAccount = { bankName: '', accountNumber: '', accountHolder: '' };
+    }
+  }
   // Synchronize active/inactive status and system_role/role to user_accounts
   const userAccountStatus = emp.status === 'INACTIVE' ? 'inactive' : 'active';
   const targetSysRole = emp.id === 'EMP-001' ? 'superuser' : (emp.systemRole === 'admin' ? 'hr' : emp.systemRole || 'staff');
@@ -1297,7 +1348,7 @@ export function updateUserProfile(profileData: any, operatorUser: any = null) {
   if (profileData.email !== undefined) {
     emp.email = String(profileData.email).trim();
   }
-  if (profileData.bankAccount) {
+  if (profileData.bankAccount && canAccessCompensationDb(operatorUser)) {
     emp.bankAccount = {
       bankName: profileData.bankAccount.bankName || emp.bankAccount?.bankName || 'BCA',
       accountNumber: String(profileData.bankAccount.accountNumber || '').trim(),
@@ -1457,19 +1508,39 @@ export function saveProject(proj: Project) {
   return { success: true, project: proj };
 }
 
-export function saveSalaryRules(rules: SalaryRuleConfig) {
+export function saveSalaryRules(rules: SalaryRuleConfig, operatorUser: any = null) {
   const db = getDatabase();
+  let effectiveRules: any = rules;
+
+  if (!canAccessCompensationDb(operatorUser)) {
+    const sysRole = String(operatorUser?.systemRole || operatorUser?.system_role || '').toLowerCase().trim();
+    const uRole = String(operatorUser?.role || '').toLowerCase().trim();
+    const isHrOrAdmin = Boolean(operatorUser && (['admin', 'hr'].includes(sysRole) || uRole.includes('hr')));
+    if (!isHrOrAdmin) {
+      throw new Error('Forbidden: Hak akses Finance atau Superuser diperlukan untuk mengubah aturan gaji');
+    }
+    const existingRow = (db.prepare('SELECT config_json FROM salary_rules WHERE id = ?;').get('default') as any);
+    const existingConfig = existingRow?.config_json ? JSON.parse(existingRow.config_json) : {};
+    effectiveRules = {
+      ...existingConfig,
+      ...(rules?.whatsappConfig !== undefined ? { whatsappConfig: rules.whatsappConfig } : {}),
+      ...(rules?.smtpConfig !== undefined ? { smtpConfig: rules.smtpConfig } : {}),
+      ...(rules?.officeGeofence !== undefined ? { officeGeofence: rules.officeGeofence } : {}),
+      ...(rules?.authorizedIpNetworks !== undefined ? { authorizedIpNetworks: rules.authorizedIpNetworks } : {})
+    };
+  }
+
   db.prepare(`
     INSERT OR REPLACE INTO salary_rules (id, config_json, updated_at)
     VALUES (?, ?, CURRENT_TIMESTAMP);
-  `).run('default', JSON.stringify(rules));
+  `).run('default', JSON.stringify(effectiveRules));
 
   db.prepare(`
     INSERT INTO audit_logs (action, entity, entityId, details)
     VALUES (?, ?, ?, ?);
   `).run('SAVE_SALARY_RULES', 'salary_rules', 'default', 'Aturan gaji & IP Gateway diperbarui di SQLite');
 
-  return { success: true, rules };
+  return { success: true, rules: effectiveRules };
 }
 
 export function resetDatabase() {

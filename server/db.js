@@ -30,6 +30,36 @@ if (!AUTH_SECRET || AUTH_SECRET.length < 32) {
   try { fs.chmodSync(secretPath, 0o600); } catch (e) {}
 }
 
+export function canAccessCompensationDb(user) {
+  if (!user) return false;
+  const empId = String(user.employeeId || user.id || '').trim();
+  if (empId === 'EMP-001' || empId === 'EMP-015' || empId === 'EMP-045') return true;
+  const sysRole = String(user.systemRole || user.system_role || '').toLowerCase().trim();
+  const role = String(user.role || '').toLowerCase().trim();
+  if (sysRole === 'superuser' || sysRole === 'finance') return true;
+  if (role.includes('director') || role === 'finance') return true;
+  return false;
+}
+
+export function sanitizeEmployeeCompensation(emp, viewerUser = null, keepOwnBank = true) {
+  if (!emp || typeof emp !== 'object') return emp;
+  if (canAccessCompensationDb(viewerUser)) return emp;
+
+  const viewerEmpId = String(viewerUser?.employeeId || viewerUser?.id || '').trim();
+  const isSelf = Boolean(keepOwnBank && viewerEmpId && emp.id === viewerEmpId);
+  const sanitized = {
+    ...emp,
+    baseSalary: 0,
+    fixedAllowance: 0,
+    dailyAllowance: 0,
+    projectAllowance: 0
+  };
+  if (!isSelf) {
+    sanitized.bankAccount = { bankName: '', accountNumber: '', accountHolder: '' };
+  }
+  return sanitized;
+}
+
 export function calculateTenure(joinDate) {
   if (!joinDate || typeof joinDate !== 'string') {
     return { years: 0, months: 0, days: 0, isEligibleForAnnualLeave: false, label: 'Belum Diatur' };
@@ -1013,7 +1043,7 @@ export function getAllData(targetUser = null) {
     if (!isHRUser && emp.notes) {
       delete emp.notes;
     }
-    return emp;
+    return sanitizeEmployeeCompensation(emp, targetUser, true);
   });
   const projects = db.prepare('SELECT data_json FROM projects ORDER BY code ASC;').all().map(r => JSON.parse(r.data_json));
 
@@ -3047,13 +3077,7 @@ export function saveEmployee(emp, operatorUser = null) {
       operatorUser?.id === 'EMP-001'
     )
   );
-  const operatorIsFinance = Boolean(
-    operatorUser && (
-      operatorIsSuper ||
-      operatorSysRole === 'finance' ||
-      String(operatorUser?.role || '').toLowerCase().includes('finance')
-    )
-  );
+  const operatorIsFinance = canAccessCompensationDb(operatorUser);
   const operatorIsHR = Boolean(
     operatorUser && (
       operatorIsSuper ||
@@ -3066,19 +3090,32 @@ export function saveEmployee(emp, operatorUser = null) {
     throw new Error('Forbidden: Hanya Superuser yang dapat mengubah data akun utama EMP-001');
   }
 
+  // Fail-closed compensation & bank account safeguard: ONLY Finance & Superuser can mutate salary/bank fields
+  if (!operatorIsFinance) {
+    const existingComp = db.prepare('SELECT baseSalary, fixedAllowance, dailyAllowance, bankAccount, data_json FROM employees WHERE id = ?;').get(emp.id);
+    if (existingComp) {
+      let exComp = {};
+      try { exComp = JSON.parse(existingComp.data_json); } catch (e) {}
+      emp.baseSalary = exComp.baseSalary !== undefined ? exComp.baseSalary : (existingComp.baseSalary ?? 0);
+      emp.fixedAllowance = exComp.fixedAllowance !== undefined ? exComp.fixedAllowance : (existingComp.fixedAllowance ?? 0);
+      emp.dailyAllowance = exComp.dailyAllowance !== undefined ? exComp.dailyAllowance : (existingComp.dailyAllowance ?? 0);
+      if (exComp.projectAllowance !== undefined) emp.projectAllowance = exComp.projectAllowance;
+      else delete emp.projectAllowance;
+      emp.bankAccount = exComp.bankAccount || (existingComp.bankAccount ? JSON.parse(existingComp.bankAccount) : { bankName: '', accountNumber: '', accountHolder: '' });
+    } else {
+      emp.baseSalary = 0;
+      emp.fixedAllowance = 0;
+      emp.dailyAllowance = 0;
+      delete emp.projectAllowance;
+      emp.bankAccount = { bankName: '', accountNumber: '', accountHolder: '' };
+    }
+  }
+
   if (operatorUser && !operatorIsSuper) {
     const existing = db.prepare('SELECT role, department, position, assignedProjectId, baseSalary, fixedAllowance, dailyAllowance, leaveQuota, usedLeave, data_json FROM employees WHERE id = ?;').get(emp.id);
     if (existing) {
       let ex = {};
       try { ex = JSON.parse(existing.data_json); } catch (e) {}
-
-      // Non-Finance safeguard: keep existing compensation & bank credentials
-      if (!operatorIsFinance) {
-        emp.baseSalary = ex.baseSalary !== undefined ? ex.baseSalary : existing.baseSalary;
-        emp.fixedAllowance = ex.fixedAllowance !== undefined ? ex.fixedAllowance : existing.fixedAllowance;
-        emp.dailyAllowance = ex.dailyAllowance !== undefined ? ex.dailyAllowance : existing.dailyAllowance;
-        emp.bankAccount = ex.bankAccount || (existing.bankAccount ? JSON.parse(existing.bankAccount) : emp.bankAccount);
-      }
 
       // Non-HR safeguard: keep existing HR metadata & notes
       if (!operatorIsHR) {
@@ -3319,7 +3356,7 @@ export function updateUserProfile(profileData, operatorUser = null) {
   if (profileData.email !== undefined) {
     emp.email = String(profileData.email).trim();
   }
-  if (profileData.bankAccount) {
+  if (profileData.bankAccount && canAccessCompensationDb(operatorUser)) {
     emp.bankAccount = {
       bankName: profileData.bankAccount.bankName || emp.bankAccount?.bankName || 'BCA',
       accountNumber: String(profileData.bankAccount.accountNumber || '').trim(),
@@ -3723,25 +3760,46 @@ export function saveProject(proj) {
   return { success: true, project: proj };
 }
 
-export function saveSalaryRules(rules) {
+export function saveSalaryRules(rules, operatorUser = null) {
   const db = getDatabase();
+  let effectiveRules = rules;
+
+  if (!canAccessCompensationDb(operatorUser)) {
+    const sysRole = String(operatorUser?.systemRole || operatorUser?.system_role || '').toLowerCase().trim();
+    const uRole = String(operatorUser?.role || '').toLowerCase().trim();
+    const isHrOrAdmin = Boolean(operatorUser && (['admin', 'hr'].includes(sysRole) || uRole.includes('hr')));
+    if (!isHrOrAdmin) {
+      throw new Error('Forbidden: Hak akses Finance atau Superuser diperlukan untuk mengubah aturan gaji');
+    }
+    // HR/Admin may only update non-compensation operational settings (WA, Email, Geofence, IP)
+    const existingRow = db.prepare('SELECT config_json FROM salary_rules WHERE id = ?;').get('default');
+    const existingConfig = existingRow?.config_json ? JSON.parse(existingRow.config_json) : {};
+    effectiveRules = {
+      ...existingConfig,
+      ...(rules?.whatsappConfig !== undefined ? { whatsappConfig: rules.whatsappConfig } : {}),
+      ...(rules?.smtpConfig !== undefined ? { smtpConfig: rules.smtpConfig } : {}),
+      ...(rules?.officeGeofence !== undefined ? { officeGeofence: rules.officeGeofence } : {}),
+      ...(rules?.authorizedIpNetworks !== undefined ? { authorizedIpNetworks: rules.authorizedIpNetworks } : {})
+    };
+  }
+
   db.prepare(`
     INSERT OR REPLACE INTO salary_rules (id, config_json, updated_at)
     VALUES (?, ?, CURRENT_TIMESTAMP);
-  `).run('default', JSON.stringify(rules));
+  `).run('default', JSON.stringify(effectiveRules));
 
   addAuditLog({
     action: 'UPDATE_SALARY_RULES',
     entity: 'salary_rules',
     entityId: 'default',
-    userName: 'Direksi / Superuser',
-    userRole: 'superuser',
+    userName: operatorUser?.name || operatorUser?.username || 'Direksi / Superuser',
+    userRole: operatorUser?.systemRole || 'superuser',
     module: 'HR_RULES',
     status: 'SUCCESS',
-    details: `Konfigurasi kebijakan gaji & geofence kantor (${rules.officeGeofence?.name || 'Kantor Pusat'}, radius ${rules.officeGeofence?.radiusMeters}m) diperbarui.`
+    details: `Konfigurasi kebijakan gaji & geofence kantor (${effectiveRules.officeGeofence?.name || 'Kantor Pusat'}, radius ${effectiveRules.officeGeofence?.radiusMeters}m) diperbarui.`
   });
 
-  return { success: true, rules };
+  return { success: true, rules: effectiveRules };
 }
 
 export function resetDatabase() {
@@ -3895,20 +3953,24 @@ export function authenticateUser(identifier, password, ipAddress = '127.0.0.1') 
   });
 
   const canonicalSystemRole = employee?.systemRole || user.system_role || 'staff';
+  const authUserObj = {
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    role: user.role,
+    systemRole: canonicalSystemRole,
+    status: user.status,
+    employeeId: user.employee_id,
+    lastLogin: now
+  };
+  const safeEmployee = employee ? sanitizeEmployeeCompensation(employee, authUserObj, true) : null;
 
   return {
     success: true,
     token,
     user: {
-      id: user.id,
-      username: user.username,
-      email: user.email,
-      role: user.role,
-      systemRole: canonicalSystemRole,
-      status: user.status,
-      employeeId: user.employee_id,
-      lastLogin: now,
-      employee
+      ...authUserObj,
+      employee: safeEmployee
     }
   };
 }
@@ -3984,20 +4046,24 @@ export function authenticateByBiometric(employeeId, biometricVerification = {}) 
   });
 
   const canonicalSystemRole = employee?.systemRole || user.system_role || 'staff';
+  const authUserObj = {
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    role: user.role,
+    systemRole: canonicalSystemRole,
+    status: user.status,
+    employeeId: user.employee_id,
+    lastLogin: now
+  };
+  const safeEmployee = employee ? sanitizeEmployeeCompensation(employee, authUserObj, true) : null;
 
   return {
     success: true,
     token,
     user: {
-      id: user.id,
-      username: user.username,
-      email: user.email,
-      role: user.role,
-      systemRole: canonicalSystemRole,
-      status: user.status,
-      employeeId: user.employee_id,
-      lastLogin: now,
-      employee
+      ...authUserObj,
+      employee: safeEmployee
     }
   };
 }
@@ -4023,7 +4089,7 @@ export function getCurrentUserFromToken(token) {
 
   if (employee && employee.status === 'INACTIVE') return null;
 
-  return {
+  const authUserObj = {
     id: user.id,
     username: user.username,
     email: user.email,
@@ -4031,8 +4097,12 @@ export function getCurrentUserFromToken(token) {
     systemRole: user.system_role,
     status: user.status,
     employeeId: user.employee_id,
-    lastLogin: user.last_login,
-    employee
+    lastLogin: user.last_login
+  };
+
+  return {
+    ...authUserObj,
+    employee: employee ? sanitizeEmployeeCompensation(employee, authUserObj, true) : null
   };
 }
 
@@ -5981,18 +6051,7 @@ export function getEmployeesForExport(requestingUser = null, filters = {}) {
   const rows = db.prepare(query).all(...params);
 
   // Strict RBAC: Check whether requesting user is authorized for financial & compensation data
-  const userSystemRole = String(requestingUser?.systemRole || '').toLowerCase().trim();
-  const userRole = String(requestingUser?.role || '').toUpperCase().trim();
-  const username = String(requestingUser?.username || '').toLowerCase().trim();
-
-  const isFinanceOrSuper = (
-    userSystemRole === 'finance' ||
-    userSystemRole === 'superuser' ||
-    userRole === 'FINANCE' ||
-    userRole === 'DIRECTOR' ||
-    username === 'admin' ||
-    username === 'galih'
-  );
+  const isFinanceOrSuper = canAccessCompensationDb(requestingUser);
 
   return rows.map(r => {
     let d = {};
@@ -6019,11 +6078,15 @@ export function getEmployeesForExport(requestingUser = null, filters = {}) {
     // HANYA dimunculkan jika user adalah Finance atau Superuser!
     // Untuk user HR/Admin/Staff, kolom-kolom ini MUTLAK DIHILANGKAN (Zero Leak).
     if (isFinanceOrSuper) {
+      let parsedBank = d.bankAccount;
+      if (!parsedBank && r.bankAccount) {
+        try { parsedBank = JSON.parse(r.bankAccount); } catch (e) { parsedBank = { accountNumber: r.bankAccount }; }
+      }
       empExport['Gaji Pokok (Rp)'] = r.baseSalary || 0;
       empExport['Tunjangan Tetap (Rp)'] = r.fixedAllowance || 0;
       empExport['Tunjangan Harian (Rp)'] = r.dailyAllowance || 0;
-      empExport['Nomor Rekening'] = r.bankAccount || '';
-      empExport['Nama Bank'] = d.bankName || 'BCA';
+      empExport['Nomor Rekening'] = parsedBank?.accountNumber || '';
+      empExport['Nama Bank'] = parsedBank?.bankName || d.bankName || 'BCA';
     }
 
     return empExport;

@@ -158,6 +158,13 @@ function isPrivilegedRole(user, allowedRoles = ['admin', 'superuser', 'hr', 'fin
   return false;
 }
 
+function canAccessCompensationServer(user) {
+  if (!user) return false;
+  const empId = String(user.employeeId || user.id || '').trim();
+  if (empId === 'EMP-001' || empId === 'EMP-015' || empId === 'EMP-045') return true;
+  return isPrivilegedRole(user, ['superuser', 'finance']);
+}
+
 function isSelfIdentity(user, payload) {
   if (!user || !payload) return false;
   const payloadEmpId = typeof payload.employeeId === 'string' ? payload.employeeId.trim() : payload.employeeId;
@@ -1907,9 +1914,13 @@ const server = http.createServer(async (req, res) => {
         if (!isPrivileged && !isSelf) {
           return sendJson(403, { success: false, error: 'Forbidden: Anda hanya berwenang memperbarui profil akun Anda sendiri' });
         }
-        const profilePayload = !isPrivileged ? { ...body, id: userEmpId, employeeId: userEmpId } : body;
+        const rawPayload = !isPrivileged ? { ...body, id: userEmpId, employeeId: userEmpId } : { ...body };
+        if (!canAccessCompensationServer(user)) {
+          delete rawPayload.bankAccount;
+        }
         const clientIp = getClientIp(req);
-        const result = updateUserProfile(profilePayload, { ...user, clientIp });
+        const authUserCtx = { ...user, id: userEmpId || user.id, clientIp };
+        const result = updateUserProfile(rawPayload, authUserCtx);
         if (result.success && result.employee) {
           broadcastRealtimeEvent('EMPLOYEE_SAVED', result.employee);
         }
@@ -1934,9 +1945,17 @@ const server = http.createServer(async (req, res) => {
           return sendJson(403, { success: false, error: 'Forbidden: Hak akses Admin, HR, Finance, atau Superuser diperlukan' });
         }
         const clientIp = getClientIp(req);
+        const authUserCtx = { ...user, id: userEmpId || user.id, clientIp };
+        const sanitizedBody = { ...body };
+        if (!canAccessCompensationServer(user)) {
+          delete sanitizedBody.baseSalary;
+          delete sanitizedBody.fixedAllowance;
+          delete sanitizedBody.dailyAllowance;
+          delete sanitizedBody.bankAccount;
+        }
         const result = isPrivileged
-          ? saveEmployee(body, { ...user, clientIp })
-          : updateUserProfile({ ...body, id: userEmpId, employeeId: userEmpId }, { ...user, clientIp });
+          ? saveEmployee(sanitizedBody, authUserCtx)
+          : updateUserProfile({ ...sanitizedBody, id: userEmpId, employeeId: userEmpId }, authUserCtx);
         if (!result || result.success === false) {
           return sendJson(400, result || { success: false, error: 'Gagal menyimpan data karyawan' });
         }
@@ -2018,16 +2037,18 @@ const server = http.createServer(async (req, res) => {
         return sendJson(200, result);
       }
 
-      // 10. Update Salary Rules with Broadcast
+      // 10. Update Salary Rules with Broadcast (Compensation: Finance & Superuser only; Comms/Geofence: HR/Admin allowed via merge)
       if (cleanUrl === '/api/salary-rules' && (method === 'PUT' || method === 'POST')) {
         const token = getAuthToken();
         const user = token ? getCurrentUserFromToken(token) : null;
-        if (!user || !['admin', 'superuser', 'finance', 'hr'].includes(user.systemRole)) {
-          return sendJson(403, { success: false, error: 'Forbidden: Hak akses Finance, HR, atau Admin diperlukan' });
+        const canEditComp = canAccessCompensationServer(user);
+        const isHrAdmin = isPrivilegedRole(user, ['hr', 'admin']);
+        if (!canEditComp && !isHrAdmin) {
+          return sendJson(403, { success: false, error: 'Forbidden: Hak akses Finance atau Superuser diperlukan untuk mengubah aturan gaji' });
         }
         const body = await readBody();
-        const result = saveSalaryRules(body);
-        broadcastRealtimeEvent('SALARY_RULES_UPDATED', body);
+        const result = saveSalaryRules(body, user);
+        broadcastRealtimeEvent('SALARY_RULES_UPDATED', result.rules || body);
         return sendJson(200, result);
       }
 

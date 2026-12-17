@@ -84,6 +84,16 @@ export function isFinanceEmployee(emp?: { role?: UserRole | string; systemRole?:
   return eff === 'finance' || String(emp.role || '').toUpperCase() === 'FINANCE';
 }
 
+export function canAccessCompensation(
+  emp?: { role?: UserRole | string; systemRole?: SystemRole | string; position?: string; department?: string; id?: string } | null
+): boolean {
+  if (!emp) return false;
+  if (emp.id === 'EMP-001') return true;
+  if (String(emp.role || '').toUpperCase() === 'DIRECTOR') return true;
+  const eff = getEffectiveSystemRole(emp);
+  return eff === 'superuser' || eff === 'finance' || isFinanceEmployee(emp);
+}
+
 export function isProjectManager(
   emp?: { role?: UserRole | string; systemRole?: SystemRole | string; position?: string; department?: string; id?: string; name?: string } | null,
   projects?: Array<{ projectManagerId?: string; projectManagerName?: string }>

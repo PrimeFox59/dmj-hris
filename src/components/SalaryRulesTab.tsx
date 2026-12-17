@@ -44,6 +44,7 @@ import {
   Employee,
   SystemRole,
   getEffectiveSystemRole,
+  canAccessCompensation,
   WhatsAppConfig,
   WaNotificationLog,
   WaOptInRecord,
@@ -69,15 +70,17 @@ export const SalaryRulesTab: React.FC<SalaryRulesTabProps> = ({
   initialFocusSection = 'whatsapp'
 }) => {
   const currentRole: SystemRole = getEffectiveSystemRole(currentUser);
-  const isSuperuser = ['superuser', 'admin', 'hr', 'finance'].includes(currentRole);
+  const canEditSalaryRules = canAccessCompensation(currentUser);
+  const canManageComms = ['superuser', 'admin', 'hr', 'finance'].includes(currentRole);
 
-  const [activeSubTab, setActiveSubTab] = useState<'whatsapp' | 'email' | 'rules'>(initialFocusSection || 'whatsapp');
+  const safeInitialTab = initialFocusSection === 'rules' && !canEditSalaryRules ? 'whatsapp' : (initialFocusSection || 'whatsapp');
+  const [activeSubTab, setActiveSubTab] = useState<'whatsapp' | 'email' | 'rules'>(safeInitialTab);
 
   useEffect(() => {
     if (initialFocusSection) {
-      setActiveSubTab(initialFocusSection);
+      setActiveSubTab(initialFocusSection === 'rules' && !canEditSalaryRules ? 'whatsapp' : initialFocusSection);
     }
-  }, [initialFocusSection]);
+  }, [initialFocusSection, canEditSalaryRules]);
 
   const [config, setConfig] = useState<SalaryRuleConfig>(salaryRules);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -643,17 +646,17 @@ export const SalaryRulesTab: React.FC<SalaryRulesTabProps> = ({
     }
   };
 
-  // Handle Save
+  // Handle Save (Strict RBAC: ONLY Finance & Superuser may modify salary rules)
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isSuperuser) return;
+    if (!canEditSalaryRules) return;
     onUpdateSalaryRules(config);
     setSaveSuccess(true);
     setTimeout(() => setSaveSuccess(false), 3000);
   };
 
   // Staff Access Lock Screen
-  if (currentRole === 'staff') {
+  if (!canManageComms) {
     return (
       <div className="glass-card rounded-3xl p-10 sm:p-14 text-center max-w-lg mx-auto my-12 border border-rose-200 bg-rose-50/30 motion-fade-in-up">
         <div className="w-16 h-16 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4 border border-rose-200 shadow-sm">
