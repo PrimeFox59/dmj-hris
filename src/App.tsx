@@ -2058,6 +2058,7 @@ export function App() {
             projects={projects}
             salaryRules={salaryRules}
             onNavigateToTab={handleNavigateToTab}
+            isDbLoading={isDbLoading}
           />
         )}
 

@@ -42,6 +42,7 @@ interface HrRoomTabProps {
   projects: Project[];
   salaryRules: SalaryRuleConfig;
   onNavigateToTab: (tabId: string) => void;
+  isDbLoading?: boolean;
 }
 
 type DatePreset = 'TODAY' | 'LAST_7' | 'THIS_MONTH' | 'LAST_30' | 'ALL' | 'CUSTOM';
@@ -104,7 +105,8 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
   approvals,
   projects,
   salaryRules,
-  onNavigateToTab
+  onNavigateToTab,
+  isDbLoading = false
 }) => {
   // =========================================================================
   // 1. DATE RANGE STATE & PRESETS
@@ -1216,12 +1218,18 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
           </div>
 
           <div className="flex items-center gap-2.5 self-start md:self-auto shrink-0">
+            {isDbLoading && (
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-amber-200 text-[11px] font-mono-code font-semibold">
+                <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#FF8533]" />
+                <span>Sinkronisasi data server...</span>
+              </div>
+            )}
             <button
               onClick={() => handleSelectPreset(datePreset)}
               className="p-2.5 rounded-2xl bg-white/10 hover:bg-white/20 text-slate-200 border border-white/15 transition-all cursor-pointer"
               title="Segarkan Data"
             >
-              <RefreshCw className="w-4 h-4" />
+              <RefreshCw className={`w-4 h-4 ${isDbLoading ? 'animate-spin text-[#FF8533]' : ''}`} />
             </button>
           </div>
         </div>
@@ -1491,7 +1499,7 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
          ===================================================================== */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Chart 1: Daily Attendance & Compliance Trend (7 Cols) */}
-        <div className="lg:col-span-7 bg-white/90 backdrop-blur-md rounded-3xl p-5 border border-slate-200/80 shadow-xs flex flex-col justify-between">
+        <div className="relative lg:col-span-7 bg-white/90 backdrop-blur-md rounded-3xl p-5 border border-slate-200/80 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-2">
             <div>
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
@@ -1502,16 +1510,34 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
                 Volatilitas rasio tepat waktu vs keterlambatan per tanggal
               </p>
             </div>
-            <span className="text-[10px] font-mono-code font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
-              {dateRangeDays.length} Hari Terpantau
-            </span>
+            <div className="flex items-center gap-1.5">
+              {isDbLoading && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-mono-code font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                  <RefreshCw className="w-3 h-3 animate-spin" />
+                  <span>Loading...</span>
+                </span>
+              )}
+              <span className="text-[10px] font-mono-code font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                {dateRangeDays.length} Hari Terpantau
+              </span>
+            </div>
           </div>
 
-          <div ref={trendChartRef} className="w-full h-[280px]" />
+          <div className="relative w-full h-[280px]">
+            <div ref={trendChartRef} className="w-full h-full" />
+            {isDbLoading && (
+              <div className="absolute inset-0 bg-white/65 backdrop-blur-[1px] rounded-2xl flex flex-col items-center justify-center gap-2 pointer-events-none">
+                <div className="w-6 h-6 border-2 border-[#FF6B00] border-t-transparent rounded-full animate-spin" />
+                <span className="text-[11px] font-mono-code font-semibold text-slate-600">
+                  Memuat data presensi terbaru dari server...
+                </span>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Chart 2: Top Non-Compliant Employees Ranking (5 Cols) */}
-        <div className="lg:col-span-5 bg-white/90 backdrop-blur-md rounded-3xl p-5 border border-slate-200/80 shadow-xs flex flex-col justify-between">
+        <div className="relative lg:col-span-5 bg-white/90 backdrop-blur-md rounded-3xl p-5 border border-slate-200/80 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-2">
             <div>
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
@@ -1522,12 +1548,30 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
                 Akumulasi terlambat, alpa, dan presensi luar geofence
               </p>
             </div>
-            <span className="text-[10px] font-mono-code font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
-              Ranking Disiplin
-            </span>
+            <div className="flex items-center gap-1.5">
+              {isDbLoading && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-mono-code font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                  <RefreshCw className="w-3 h-3 animate-spin" />
+                  <span>Loading...</span>
+                </span>
+              )}
+              <span className="text-[10px] font-mono-code font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                Ranking Disiplin
+              </span>
+            </div>
           </div>
 
-          <div ref={disobedientChartRef} className="w-full h-[280px]" />
+          <div className="relative w-full h-[280px]">
+            <div ref={disobedientChartRef} className="w-full h-full" />
+            {isDbLoading && (
+              <div className="absolute inset-0 bg-white/65 backdrop-blur-[1px] rounded-2xl flex flex-col items-center justify-center gap-2 pointer-events-none">
+                <div className="w-6 h-6 border-2 border-amber-500 border-t-transparent rounded-full animate-spin" />
+                <span className="text-[11px] font-mono-code font-semibold text-slate-600">
+                  Menyinkronkan ranking disiplin...
+                </span>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
