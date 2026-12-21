@@ -37,9 +37,22 @@ if (fs.existsSync(destTar)) {
   console.log('[POCO] New bundle unpacked successfully with content-hashed asset preservation.');
 }
 
+const waNmPath = path.join(appDir, 'wa-gateway', 'node_modules');
+const nestedWaNm = path.join(waNmPath, 'node_modules');
 try {
-  execSync('ln -sfn /data/data/com.termux/files/home/waskita/wa-service/node_modules "' + path.join(appDir, 'wa-gateway', 'node_modules') + '"');
+  if (fs.lstatSync(nestedWaNm).isSymbolicLink()) {
+    fs.unlinkSync(nestedWaNm);
+    console.log('[POCO] Removed stray nested symlink wa-gateway/node_modules/node_modules.');
+  }
 } catch (e) {}
+if (!fs.existsSync(waNmPath)) {
+  try {
+    execSync('cd "' + path.join(appDir, 'wa-gateway') + '" && npm ci --omit=dev', { stdio: 'inherit' });
+    console.log('[POCO] Installed standalone wa-gateway dependencies.');
+  } catch (e) {
+    console.warn('[POCO] Standalone wa-gateway npm install skipped:', e.message);
+  }
+}
 
 // Routine zero-downtime deployment: migrations disabled to prevent overwriting live database state
 
