@@ -1412,18 +1412,152 @@ const server = http.createServer(async (req, res) => {
           }).replace(/\./g, ':');
           const serverDate = serverNow.toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
 
+          // Capture allowed client hints BEFORE unconditionally stripping server-owned flags
+          const clientIsHrCorrection = (body.isHrCorrection === true || body.isHrCorrected === true) && isPrivileged;
+          const clientHrMeta = clientIsHrCorrection ? {
+            isHrCorrection: body.isHrCorrection === true,
+            isHrCorrected: body.isHrCorrected === true,
+            hrCorrectedBy: typeof body.hrCorrectedBy === 'string' ? body.hrCorrectedBy : undefined,
+            hrCorrectedAt: typeof body.hrCorrectedAt === 'string' ? body.hrCorrectedAt : undefined,
+            hrCorrectionNotes: typeof body.hrCorrectionNotes === 'string' ? body.hrCorrectionNotes : undefined
+          } : null;
+          const clientIsOfflineSync = body.isOfflineSync === true;
+          const clientOfflineCapturedAt = typeof body.offlineCapturedAt === 'string' ? body.offlineCapturedAt.trim() : '';
+          const clientRequestedDate = (typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date.trim())) ? body.date.trim() : '';
+          const clientRequestedAttType = body.attendanceType === 'CHECK_OUT'
+            ? 'CHECK_OUT'
+            : (body.attendanceType === 'CHECK_IN'
+              ? 'CHECK_IN'
+              : (typeof body.checkOutTime === 'string' && !body.checkInTime ? 'CHECK_OUT' : 'CHECK_IN'));
+
+          // Unconditionally strip server-owned / privileged fields from untrusted client body
+          const serverOwnedFields = [
+            'isHrCorrection', 'isHrCorrected', 'hrCorrectedBy', 'hrCorrectedAt', 'hrCorrectionNotes',
+            'isFlexibleSchedule', 'isOfflineSync', 'offlineSyncValidated', 'offlineSyncRejected',
+            'offlineSyncedAt', 'offlineSyncDelayMinutes', 'offlineCapturedDate', 'offlineCapturedTime',
+            'offlineSyncNeedsReview', 'serverVerifiedDate', 'serverVerifiedTime', 'serverTimeMs',
+            'approvalStatus', 'approvedBy', 'approvalDate', 'approvalNote', 'deductionWaived',
+            'isLateDeductionWaived', 'isEarlyCheckOutApproved',
+            '_lastCheckinSubmitMs', '_lastCheckoutSubmitMs', '_lastCheckinQueueId', '_lastCheckoutQueueId'
+          ];
+          for (const key of serverOwnedFields) {
+            delete body[key];
+          }
+
+          const getPrevDateStr = (ymd) => {
+            const [y, m, d] = String(ymd).split('-').map(Number);
+            return (y && m && d) ? new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10) : ymd;
+          };
+
           // Enforce Server RTC Authoritative Time (Anti-Tamper)
           body.serverVerifiedTime = serverWibTime;
           body.serverVerifiedDate = serverDate;
           body.serverTimeMs = serverNow.getTime();
-          if (body.checkInTime) body.checkInTime = body.checkInTime.replace(/\./g, ':');
-          if (body.checkOutTime) body.checkOutTime = body.checkOutTime.replace(/\./g, ':');
+          if (typeof body.checkInTime === 'string') body.checkInTime = body.checkInTime.replace(/\./g, ':');
+          if (typeof body.checkOutTime === 'string') body.checkOutTime = body.checkOutTime.replace(/\./g, ':');
+
+          if (clientIsHrCorrection && clientHrMeta) {
+            // Privileged HR manual correction keeps explicit HR date/time & audit metadata
+            body.isHrCorrection = true;
+            if (clientHrMeta.isHrCorrected) body.isHrCorrected = true;
+            if (clientHrMeta.hrCorrectedBy !== undefined) body.hrCorrectedBy = clientHrMeta.hrCorrectedBy;
+            if (clientHrMeta.hrCorrectedAt !== undefined) body.hrCorrectedAt = clientHrMeta.hrCorrectedAt;
+            if (clientHrMeta.hrCorrectionNotes !== undefined) body.hrCorrectionNotes = clientHrMeta.hrCorrectionNotes;
+          } else if (clientIsOfflineSync) {
+            // Anti-Tamper Offline Queue Timestamp Validation (strict ISO-8601 + window check)
+            const ISO_8601_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+            const capturedMs = ISO_8601_RE.test(clientOfflineCapturedAt) ? Date.parse(clientOfflineCapturedAt) : NaN;
+            const maxFutureDriftMs = 5 * 60 * 1000;
+            const maxOfflineAgeMs = 7 * 24 * 60 * 60 * 1000;
+            const isValidOfflineTime =
+              Number.isFinite(capturedMs) &&
+              capturedMs <= serverNow.getTime() + maxFutureDriftMs &&
+              (serverNow.getTime() - capturedMs) <= maxOfflineAgeMs;
+
+            body.isOfflineSync = true;
+            body.offlineSyncedAt = serverNow.toISOString();
+            if (isValidOfflineTime) {
+              const capturedDateObj = new Date(capturedMs);
+              const capturedDate = capturedDateObj.toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+              const capturedTime = capturedDateObj.toLocaleTimeString('id-ID', {
+                timeZone: 'Asia/Jakarta',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                hour12: false
+              }).replace(/\./g, ':');
+
+              body.offlineSyncValidated = true;
+              body.offlineSyncRejected = false;
+              body.offlineCapturedAt = clientOfflineCapturedAt;
+              body.offlineCapturedDate = capturedDate;
+              body.offlineCapturedTime = capturedTime;
+              body.offlineSyncDelayMinutes = Math.max(0, Math.round((serverNow.getTime() - capturedMs) / 60000));
+              body.attendanceType = clientRequestedAttType;
+
+              if (clientRequestedAttType === 'CHECK_IN') {
+                body.date = capturedDate;
+                body.checkInTime = capturedTime;
+                delete body.checkOutDate;
+                delete body.checkOutTime;
+              } else {
+                body.checkOutDate = capturedDate;
+                body.checkOutTime = capturedTime;
+                delete body.checkInTime;
+                const prevCapDate = getPrevDateStr(capturedDate);
+                body.date = (clientRequestedDate === capturedDate || clientRequestedDate === prevCapDate)
+                  ? clientRequestedDate
+                  : capturedDate;
+              }
+            } else {
+              // Reject spoofed/out-of-window timestamp and force authoritative server time
+              body.offlineSyncValidated = false;
+              body.offlineSyncRejected = true;
+              body.offlineSyncDelayMinutes = 0;
+              body.attendanceType = clientRequestedAttType;
+              body.date = serverDate;
+              body.checkOutDate = serverDate;
+
+              if (clientRequestedAttType === 'CHECK_IN') {
+                body.checkInTime = serverWibTime;
+                delete body.checkOutDate;
+                delete body.checkOutTime;
+              } else {
+                body.checkOutTime = serverWibTime;
+                delete body.checkInTime;
+              }
+            }
+          } else {
+            // Normal online non-HR request: strictly enforce authoritative Server RTC
+            body.attendanceType = clientRequestedAttType;
+            delete body.offlineCapturedAt;
+            if (clientRequestedAttType === 'CHECK_IN') {
+              body.date = serverDate;
+              body.checkInTime = serverWibTime;
+              delete body.checkOutDate;
+              delete body.checkOutTime;
+            } else {
+              body.checkOutDate = serverDate;
+              body.checkOutTime = serverWibTime;
+              delete body.checkInTime;
+              const prevServerDate = getPrevDateStr(serverDate);
+              body.date = (clientRequestedDate === serverDate || clientRequestedDate === prevServerDate)
+                ? clientRequestedDate
+                : serverDate;
+            }
+          }
 
           body.ipAddress = clientIp;
 
           const result = saveAttendance(body);
           if (result.deduplicated) {
             return sendJson(200, result);
+          }
+          if (result.forbidden) {
+            return sendJson(403, {
+              success: false,
+              error: result.error
+            });
           }
           if (result.conflict) {
             return sendJson(409, {
@@ -1528,6 +1662,12 @@ const server = http.createServer(async (req, res) => {
           const result = saveAttendance(body);
           if (result.deduplicated) {
             return sendJson(200, result);
+          }
+          if (result.forbidden) {
+            return sendJson(403, {
+              success: false,
+              error: result.error
+            });
           }
           if (result.conflict) {
             return sendJson(409, {

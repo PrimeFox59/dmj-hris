@@ -83,6 +83,11 @@ interface CalendarDayItem {
   statusColor: 'emerald' | 'amber' | 'rose' | 'blue' | 'slate' | 'cyan';
   checkInTime?: string;
   checkOutTime?: string;
+  checkOutDate?: string;
+  isOfflineSync?: boolean;
+  offlineCapturedTime?: string;
+  serverVerifiedTime?: string;
+  offlineSyncDelayMinutes?: number;
   workDurationStr?: string;
   isLate?: boolean;
   lateMinutes?: number;
@@ -339,6 +344,11 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
         statusColor,
         checkInTime: hasIn ? att?.checkInTime : undefined,
         checkOutTime: hasOut ? att?.checkOutTime : undefined,
+        checkOutDate: att?.checkOutDate,
+        isOfflineSync: att?.isOfflineSync,
+        offlineCapturedTime: att?.offlineCapturedTime,
+        serverVerifiedTime: att?.serverVerifiedTime,
+        offlineSyncDelayMinutes: att?.offlineSyncDelayMinutes,
         workDurationStr,
         isLate: att?.isLate,
         lateMinutes: att?.lateMinutes,
@@ -1123,7 +1133,7 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                     </div>
                     {selectedDayItem.checkOutTime ? (
                       <div>
-                        <div className="text-base font-black font-mono-code text-slate-900 dark:text-white flex items-center gap-2">
+                        <div className="text-base font-black font-mono-code text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
                           <span>{selectedDayItem.checkOutTime}</span>
                           {selectedDayItem.isEarlyCheckOut ? (
                             <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-bold">
@@ -1132,6 +1142,19 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                           ) : (
                             <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold">
                               Normal
+                            </span>
+                          )}
+                          {selectedDayItem.checkOutDate && selectedDayItem.checkOutDate > selectedDayItem.dateStr && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 font-bold">
+                              Lintas Hari ({selectedDayItem.checkOutDate})
+                            </span>
+                          )}
+                          {selectedDayItem.isOfflineSync && (
+                            <span
+                              className="text-[10px] px-2 py-0.5 rounded-full bg-sky-100 text-sky-700 font-bold border border-sky-200"
+                              title={`Tercatat offline pukul ${selectedDayItem.offlineCapturedTime || selectedDayItem.checkOutTime} WIB • Tersinkronisasi server pukul ${selectedDayItem.serverVerifiedTime || '-'}${selectedDayItem.offlineSyncDelayMinutes !== undefined ? ` (+${selectedDayItem.offlineSyncDelayMinutes}m)` : ''}`}
+                            >
+                              Offline Sync
                             </span>
                           )}
                         </div>

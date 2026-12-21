@@ -1540,15 +1540,27 @@ export function handleEarlyReturnFromLeave(db, employeeId, attendanceDate, emplo
 export function saveAttendance(record) {
   const db = getDatabase();
 
-  if (record.checkInTime) record.checkInTime = record.checkInTime.replace(/\./g, ':');
-  if (record.checkOutTime) record.checkOutTime = record.checkOutTime.replace(/\./g, ':');
+  if (typeof record.checkInTime === 'string') record.checkInTime = record.checkInTime.replace(/\./g, ':');
+  if (typeof record.checkOutTime === 'string') record.checkOutTime = record.checkOutTime.replace(/\./g, ':');
+
+  const sanitizeDedupPhotoUrls = (rowId, rec) => {
+    if (!rec || typeof rec !== 'object') return rec;
+    const out = { ...rec };
+    const photoPath = `/api/attendance/${encodeURIComponent(rowId)}/photo`;
+    const photoOutPath = `/api/attendance/${encodeURIComponent(rowId)}/photo-out`;
+    if (typeof out.photoUrl === 'string' && out.photoUrl.startsWith('data:image/')) out.photoUrl = photoPath;
+    if (typeof out.checkInPhotoUrl === 'string' && out.checkInPhotoUrl.startsWith('data:image/')) out.checkInPhotoUrl = photoPath;
+    if (typeof out.photoOutUrl === 'string' && out.photoOutUrl.startsWith('data:image/')) out.photoOutUrl = photoOutPath;
+    if (typeof out.checkOutPhotoUrl === 'string' && out.checkOutPhotoUrl.startsWith('data:image/')) out.checkOutPhotoUrl = photoOutPath;
+    return out;
+  };
 
   const attType = record.attendanceType || (record.checkOutTime && !record.checkInTime ? 'CHECK_OUT' : 'CHECK_IN');
 
   // Strict Single Attendance Record per Employee per Date:
   // Query all existing rows for this employee on this date
   const existingRows = db.prepare(`
-    SELECT id, data_json, checkInTime, checkOutTime, isLate, lateMinutes, status, approvalStatus 
+    SELECT id, data_json, checkInTime, checkOutTime, date, isLate, lateMinutes, status, approvalStatus 
     FROM attendances 
     WHERE employeeId = ? AND date = ? 
     ORDER BY id ASC;
@@ -1557,22 +1569,24 @@ export function saveAttendance(record) {
   let existing = existingRows[0] || null;
 
   const sched = getEmployeeProjectSchedule(record.employeeId);
-  const isFlexible = Boolean(sched.isFlexible || record.isFlexibleSchedule);
+  const isFlexible = Boolean(sched.isFlexible);
 
   // Cross-day check-out support (Beda hari / Shift Malam Lintas Hari):
   // Jika karyawan melakukan presensi pulang (CHECK_OUT) tetapi di tanggal hari ini belum pernah absen masuk,
   // otomatis cari record presensi terbuka (open check-in) sebelumnya yang belum memiliki checkOutTime.
   if (attType === 'CHECK_OUT' && (!existing || !existing.checkInTime)) {
     if (record.id) {
-      const rowById = db.prepare('SELECT id, data_json, checkInTime, checkOutTime, date, isLate, lateMinutes, status, approvalStatus FROM attendances WHERE id = ?;').get(record.id);
+      const rowById = db.prepare('SELECT id, data_json, checkInTime, checkOutTime, date, isLate, lateMinutes, status, approvalStatus FROM attendances WHERE id = ? AND employeeId = ?;').get(record.id, record.employeeId);
       if (rowById && rowById.checkInTime) {
         existing = rowById;
-        record.checkOutDate = record.date;
+        record.checkOutDate = record.checkOutDate || record.date;
         record.date = rowById.date;
       }
     }
     if (!existing || !existing.checkInTime) {
-      const refDate = record.date || record.serverVerifiedDate || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+      const refDate = (record.isOfflineSync && record.offlineSyncValidated && record.offlineCapturedDate)
+        ? record.offlineCapturedDate
+        : (record.checkOutDate || record.date || record.serverVerifiedDate || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }));
       const [ry, rm, rd] = String(refDate).split('-').map(Number);
       const prevDateStr = (ry && rm && rd)
         ? new Date(Date.UTC(ry, rm - 1, rd - 1)).toISOString().slice(0, 10)
@@ -1592,9 +1606,32 @@ export function saveAttendance(record) {
       ) {
         existing = latestPrevRow;
         record.id = latestPrevRow.id;
-        record.checkOutDate = record.date;
+        record.checkOutDate = record.checkOutDate || refDate;
         record.date = latestPrevRow.date; // Pertahankan tanggal sesi check-in awal
       }
+    }
+  }
+
+  // Fallback idempotency lookup by offlineQueueId (handles retries across date rollovers)
+  if (!existing && record.offlineQueueId) {
+    const rowByQueue = db.prepare(`
+      SELECT id, data_json, checkInTime, checkOutTime, date, isLate, lateMinutes, status, approvalStatus
+      FROM attendances
+      WHERE employeeId = ? AND (
+        json_extract(data_json, '$._lastCheckinQueueId') = ? OR
+        json_extract(data_json, '$._lastCheckoutQueueId') = ? OR
+        json_extract(data_json, '$.offlineQueueId') = ?
+      )
+      LIMIT 1;
+    `).get(record.employeeId, record.offlineQueueId, record.offlineQueueId, record.offlineQueueId);
+    if (rowByQueue) {
+      let qData = {};
+      try { qData = JSON.parse(rowByQueue.data_json); } catch (e) {}
+      return {
+        success: true,
+        deduplicated: true,
+        record: sanitizeDedupPhotoUrls(rowByQueue.id, qData)
+      };
     }
   }
 
@@ -1605,10 +1642,37 @@ export function saveAttendance(record) {
     }
   }
 
-  const targetId = existing ? existing.id : (record.id || `ATT-${Date.now()}`);
+  // SEC-2: Block cross-employee ID overwrite attacks before INSERT OR REPLACE
+  if (!existing && record.id) {
+    const ownerRow = db.prepare('SELECT id, employeeId FROM attendances WHERE id = ?;').get(record.id);
+    if (ownerRow && ownerRow.employeeId !== record.employeeId) {
+      return {
+        success: false,
+        forbidden: true,
+        error: 'Forbidden: ID presensi milik karyawan lain.'
+      };
+    }
+  }
+
+  const targetId = existing ? existing.id : (record.id || `ATT-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
   let prevData = {};
   if (existing) {
     try { prevData = JSON.parse(existing.data_json); } catch (e) {}
+  }
+
+  // Idempotency by offlineQueueId (BEFORE 15s dedup & 1x IN/OUT conflict guard):
+  if (existing && record.offlineQueueId) {
+    const matchesQueueId =
+      (attType === 'CHECK_IN' && prevData._lastCheckinQueueId === record.offlineQueueId) ||
+      (attType === 'CHECK_OUT' && prevData._lastCheckoutQueueId === record.offlineQueueId) ||
+      (prevData.offlineQueueId === record.offlineQueueId && prevData.attendanceType === attType);
+    if (matchesQueueId) {
+      return {
+        success: true,
+        deduplicated: true,
+        record: sanitizeDedupPhotoUrls(existing.id, prevData)
+      };
+    }
   }
 
   // Idempotency / Deduplication Guard:
@@ -1620,7 +1684,7 @@ export function saveAttendance(record) {
       return {
         success: true,
         deduplicated: true,
-        record: prevData
+        record: sanitizeDedupPhotoUrls(existing.id, prevData)
       };
     }
   }
@@ -1791,8 +1855,20 @@ export function saveAttendance(record) {
     }
 
     finalLateReason = (finalIsLate && !isFlexible) ? (record.lateReason || null) : null;
-    const checkInNeedsApproval = Boolean(record.mode === 'DINAS_LUAR' || finalStatus === 'OUT_OF_GEOFENCE' || (!isFlexible && finalIsLate === 1));
+    const isOfflineRejected = record.offlineSyncRejected === true;
+    const offlineDelayMins = Number(record.offlineSyncDelayMinutes || 0);
+    const isOfflineNeedsReview = Boolean(record.isOfflineSync === true && record.offlineSyncValidated === true && offlineDelayMins > 120);
+    const checkInNeedsApproval = Boolean(record.mode === 'DINAS_LUAR' || finalStatus === 'OUT_OF_GEOFENCE' || (!isFlexible && finalIsLate === 1) || isOfflineRejected || isOfflineNeedsReview);
     finalApprovalStatus = checkInNeedsApproval ? 'PENDING' : 'APPROVED';
+    const offlineRejectTag = '[Peringatan Validasi Waktu Offline - Menggunakan Waktu Server]';
+    const offlineDelayTag = `[Sinkronisasi Offline Tertunda ${offlineDelayMins} Mnt - Verifikasi HR]`;
+    let finalCheckInNote = record.checkInNote || record.note || prevData.checkInNote || prevData.note || 'Presensi Masuk (Dalam Area Kerja)';
+    if (isOfflineRejected && !finalCheckInNote.includes(offlineRejectTag)) {
+      finalCheckInNote = `${finalCheckInNote} ${offlineRejectTag}`.trim();
+    }
+    if (isOfflineNeedsReview && !finalCheckInNote.includes(offlineDelayTag)) {
+      finalCheckInNote = `${finalCheckInNote} ${offlineDelayTag}`.trim();
+    }
 
     const checkInPhoto = record.checkInPhotoUrl || record.photoUrl || prevData.checkInPhotoUrl || prevData.photoUrl || null;
     const checkOutPhoto = prevData.checkOutPhotoUrl || prevData.photoOutUrl || null;
@@ -1819,27 +1895,49 @@ export function saveAttendance(record) {
       location: record.location || prevData.location,
       checkInLocation: record.checkInLocation || record.location || prevData.checkInLocation || prevData.location,
       checkOutLocation: prevData.checkOutLocation || null,
-      note: record.note || prevData.note || 'Presensi Masuk (Dalam Area Kerja)',
-      checkInNote: record.checkInNote || record.note || prevData.checkInNote || prevData.note || 'Presensi Masuk (Dalam Area Kerja)',
+      note: finalCheckInNote,
+      checkInNote: finalCheckInNote,
       checkOutNote: prevData.checkOutNote || null,
       biometricVerification: record.biometricVerification || prevData.biometricVerification,
       checkInBiometric: record.checkInBiometric || record.biometricVerification || prevData.checkInBiometric || prevData.biometricVerification,
-      checkOutBiometric: prevData.checkOutBiometric || null
+      checkOutBiometric: prevData.checkOutBiometric || null,
+      isOfflineSync: Boolean(record.isOfflineSync || prevData.isOfflineSync),
+      checkInOfflineSync: Boolean(record.isOfflineSync || prevData.checkInOfflineSync),
+      offlineQueueId: record.offlineQueueId || prevData.offlineQueueId,
+      offlineCapturedAt: record.offlineCapturedAt || prevData.offlineCapturedAt,
+      offlineCapturedDate: record.offlineCapturedDate || prevData.offlineCapturedDate,
+      offlineCapturedTime: record.offlineCapturedTime || prevData.offlineCapturedTime,
+      offlineSyncedAt: record.offlineSyncedAt || prevData.offlineSyncedAt,
+      offlineSyncDelayMinutes: record.offlineSyncDelayMinutes ?? prevData.offlineSyncDelayMinutes,
+      offlineSyncValidated: record.offlineSyncValidated ?? prevData.offlineSyncValidated,
+      offlineSyncRejected: Boolean(record.offlineSyncRejected || prevData.offlineSyncRejected),
+      offlineSyncNeedsReview: Boolean(isOfflineNeedsReview || prevData.offlineSyncNeedsReview),
+      serverVerifiedDate: record.serverVerifiedDate || prevData.serverVerifiedDate,
+      serverVerifiedTime: record.serverVerifiedTime || prevData.serverVerifiedTime
     };
   } else {
     // ==========================================
     // MODE PRESENSI PULANG (CHECK-OUT)
     // Mengisi jam pulang, foto kepulangan, lokasi pulang
     // ==========================================
-    finalCheckIn = existing?.checkInTime || record.checkInTime || null;
+    finalCheckIn = existing?.checkInTime || (record.isHrCorrection ? record.checkInTime : null) || null;
     if (finalCheckIn) finalCheckIn = finalCheckIn.replace(/\./g, ':');
     finalCheckOut = (record.checkOutTime || record.checkInTime || '').replace(/\./g, ':') || null;
 
+    const sessionDate = existing?.date || record.date;
+    const effectiveCheckOutDate =
+      record.checkOutDate ||
+      (record.isOfflineSync && record.offlineSyncValidated ? record.offlineCapturedDate : null) ||
+      record.date ||
+      record.serverVerifiedDate ||
+      sessionDate;
+
     // Evaluasi Pulang Lebih Awal (sebelum jam selesai operasional proyek / kantor)
+    // Check-out lintas hari (effectiveCheckOutDate > sessionDate) BUKAN Pulang Lebih Awal!
     let isEarlyOut = false;
     let earlyOutMins = 0;
 
-    if (!isFlexible) {
+    if (!isFlexible && effectiveCheckOutDate <= sessionDate) {
       const [outH, outM] = (finalCheckOut || '').replace(/\./g, ':').split(':').map(Number);
       const [schedOutH, schedOutM] = (sched.checkOutTime || '17:00').replace(/\./g, ':').split(':').map(Number);
       const outMins = (outH || 0) * 60 + (outM || 0);
@@ -1852,6 +1950,9 @@ export function saveAttendance(record) {
     }
 
     const isOutOfGeofenceOut = (!serverInGeofence || (record.location && record.location.inGeofence === false && !serverInGeofence)) && (record.mode === 'WFO' || prevData.mode === 'WFO');
+    const isOfflineRejected = record.offlineSyncRejected === true;
+    const offlineDelayMins = Number(record.offlineSyncDelayMinutes || 0);
+    const isOfflineNeedsReview = Boolean(record.isOfflineSync === true && record.offlineSyncValidated === true && offlineDelayMins > 120);
 
     if (!finalCheckIn) {
       // Tidak pernah absen masuk: Status Alpa & butuh approval koreksi presensi
@@ -1860,7 +1961,7 @@ export function saveAttendance(record) {
     } else if (isOutOfGeofenceOut) {
       finalStatus = 'OUT_OF_GEOFENCE';
       finalApprovalStatus = 'PENDING';
-    } else if (isEarlyOut) {
+    } else if (isEarlyOut || isOfflineRejected || isOfflineNeedsReview) {
       finalStatus = existing?.status || 'ON_TIME';
       finalApprovalStatus = 'PENDING';
     } else {
@@ -1880,6 +1981,15 @@ export function saveAttendance(record) {
     }
 
     const checkOutPhoto = record.photoOutUrl || record.checkOutPhotoUrl || record.photoUrl || null;
+    const offlineRejectTag = '[Peringatan Validasi Waktu Offline - Menggunakan Waktu Server]';
+    const offlineDelayTag = `[Sinkronisasi Offline Tertunda ${offlineDelayMins} Mnt - Verifikasi HR]`;
+    let finalCheckOutNote = record.checkOutNote || (record.attendanceType === 'CHECK_OUT' ? record.note : null) || (record.earlyCheckOutReason ? `[Pulang Lebih Awal]: ${record.earlyCheckOutReason}` : null) || prevData.checkOutNote || null;
+    if (isOfflineRejected) {
+      finalCheckOutNote = finalCheckOutNote && !finalCheckOutNote.includes(offlineRejectTag) ? `${finalCheckOutNote} ${offlineRejectTag}`.trim() : (finalCheckOutNote || offlineRejectTag);
+    }
+    if (isOfflineNeedsReview) {
+      finalCheckOutNote = finalCheckOutNote && !finalCheckOutNote.includes(offlineDelayTag) ? `${finalCheckOutNote} ${offlineDelayTag}`.trim() : (finalCheckOutNote || offlineDelayTag);
+    }
 
     mergedData = {
       ...prevData,
@@ -1887,7 +1997,9 @@ export function saveAttendance(record) {
       id: targetId,
       employeeLoginId: employeeLoginId || prevData.employeeLoginId,
       attendanceType: 'CHECK_OUT',
+      date: sessionDate,
       checkInTime: finalCheckIn || undefined,
+      checkOutDate: effectiveCheckOutDate,
       checkOutTime: finalCheckOut,
       status: finalStatus,
       isLate: Boolean(finalIsLate),
@@ -1905,9 +2017,23 @@ export function saveAttendance(record) {
       checkInLocation: prevData.checkInLocation || prevData.location || record.checkInLocation || null,
       checkOutLocation: record.checkOutLocation || record.location || prevData.checkOutLocation || null,
       checkInNote: prevData.checkInNote || (prevData.attendanceType === 'CHECK_IN' ? prevData.note : null) || record.checkInNote || null,
-      checkOutNote: record.checkOutNote || (record.attendanceType === 'CHECK_OUT' ? record.note : null) || (record.earlyCheckOutReason ? `[Pulang Lebih Awal]: ${record.earlyCheckOutReason}` : null) || prevData.checkOutNote || null,
+      checkOutNote: finalCheckOutNote,
       checkInBiometric: prevData.checkInBiometric || prevData.biometricVerification || record.checkInBiometric || null,
-      checkOutBiometric: record.checkOutBiometric || record.biometricVerification || prevData.checkOutBiometric || null
+      checkOutBiometric: record.checkOutBiometric || record.biometricVerification || prevData.checkOutBiometric || null,
+      isOfflineSync: Boolean(prevData.isOfflineSync || record.isOfflineSync),
+      checkInOfflineSync: Boolean(prevData.checkInOfflineSync),
+      checkOutOfflineSync: Boolean(record.isOfflineSync || prevData.checkOutOfflineSync),
+      offlineQueueId: record.offlineQueueId || prevData.offlineQueueId,
+      offlineCapturedAt: record.offlineCapturedAt || prevData.offlineCapturedAt,
+      offlineCapturedDate: record.offlineCapturedDate || prevData.offlineCapturedDate,
+      offlineCapturedTime: record.offlineCapturedTime || prevData.offlineCapturedTime,
+      offlineSyncedAt: record.offlineSyncedAt || prevData.offlineSyncedAt,
+      offlineSyncDelayMinutes: record.offlineSyncDelayMinutes ?? prevData.offlineSyncDelayMinutes,
+      offlineSyncValidated: record.offlineSyncValidated ?? prevData.offlineSyncValidated,
+      offlineSyncRejected: Boolean(prevData.offlineSyncRejected || record.offlineSyncRejected),
+      offlineSyncNeedsReview: Boolean(prevData.offlineSyncNeedsReview || isOfflineNeedsReview),
+      serverVerifiedDate: record.serverVerifiedDate || prevData.serverVerifiedDate,
+      serverVerifiedTime: record.serverVerifiedTime || prevData.serverVerifiedTime
     };
   }
 
@@ -1924,8 +2050,14 @@ export function saveAttendance(record) {
     if (serverInGeofence) mergedData.checkOutLocation.distanceMeters = serverDistanceMeters;
   }
 
-  if (attType === 'CHECK_IN') mergedData._lastCheckinSubmitMs = Date.now();
-  if (attType === 'CHECK_OUT') mergedData._lastCheckoutSubmitMs = Date.now();
+  if (attType === 'CHECK_IN') {
+    mergedData._lastCheckinSubmitMs = Date.now();
+    if (record.offlineQueueId) mergedData._lastCheckinQueueId = record.offlineQueueId;
+  }
+  if (attType === 'CHECK_OUT') {
+    mergedData._lastCheckoutSubmitMs = Date.now();
+    if (record.offlineQueueId) mergedData._lastCheckoutQueueId = record.offlineQueueId;
+  }
 
   // 1. Simpan / Replace data tunggal ke tabel attendances
   db.prepare(`
@@ -1967,11 +2099,23 @@ export function saveAttendance(record) {
   record.photoUrl = mergedData.photoUrl || record.photoUrl;
   record.photoOutUrl = mergedData.photoOutUrl || record.photoOutUrl;
   if (attType === 'CHECK_OUT') {
+    record.checkOutDate = mergedData.checkOutDate;
     record.isEarlyCheckOut = mergedData.isEarlyCheckOut;
     record.earlyCheckOutMinutes = mergedData.earlyCheckOutMinutes;
     record.earlyCheckOutReason = mergedData.earlyCheckOutReason;
     record.scheduledCheckOutTime = mergedData.scheduledCheckOutTime;
   }
+  record.isOfflineSync = mergedData.isOfflineSync;
+  record.offlineQueueId = mergedData.offlineQueueId;
+  record.offlineCapturedAt = mergedData.offlineCapturedAt;
+  record.offlineCapturedDate = mergedData.offlineCapturedDate;
+  record.offlineCapturedTime = mergedData.offlineCapturedTime;
+  record.offlineSyncedAt = mergedData.offlineSyncedAt;
+  record.offlineSyncDelayMinutes = mergedData.offlineSyncDelayMinutes;
+  record.offlineSyncRejected = mergedData.offlineSyncRejected;
+  record.offlineSyncNeedsReview = mergedData.offlineSyncNeedsReview;
+  record.serverVerifiedDate = mergedData.serverVerifiedDate;
+  record.serverVerifiedTime = mergedData.serverVerifiedTime;
 
   // ==========================================
   // APPROVAL CLEANUP & REPLACEMENT ENGINE
@@ -1989,9 +2133,11 @@ export function saveAttendance(record) {
   `).all(record.employeeId, record.date);
 
   if (attType === 'CHECK_IN') {
-    const checkInNeedsApproval = Boolean(record.mode === 'DINAS_LUAR' || finalStatus === 'OUT_OF_GEOFENCE' || (!isFlexible && finalIsLate === 1));
+    const isOfflineRejected = record.offlineSyncRejected === true;
+    const isOfflineNeedsReview = Boolean(mergedData.offlineSyncNeedsReview && record.isOfflineSync === true && record.offlineSyncValidated === true);
+    const checkInNeedsApproval = Boolean(record.mode === 'DINAS_LUAR' || finalStatus === 'OUT_OF_GEOFENCE' || (!isFlexible && finalIsLate === 1) || isOfflineRejected || isOfflineNeedsReview);
 
-    if (!checkInNeedsApproval || (isFlexible && finalStatus !== 'OUT_OF_GEOFENCE' && record.mode !== 'DINAS_LUAR')) {
+    if (!checkInNeedsApproval || (isFlexible && finalStatus !== 'OUT_OF_GEOFENCE' && record.mode !== 'DINAS_LUAR' && !isOfflineRejected && !isOfflineNeedsReview)) {
       // Presensi sekarang VALID & TEPAT WAKTU (atau Mode Fleksibel di dalam Geofence):
       // Hapus otomatis SEMUA permohonan approval check-in sebelumnya (hilang tanpa sisa)
       for (const app of existingPendingApprovals) {
@@ -2005,7 +2151,7 @@ export function saveAttendance(record) {
       const isOutOfGeofence = finalStatus === 'OUT_OF_GEOFENCE';
 
       // MUTLAK: Mode fleksibel tidak pernah membuat approval keterlambatan (LATE_JUSTIFICATION)
-      if (isFlexible && !isDinasLuar && !isOutOfGeofence) {
+      if (isFlexible && !isDinasLuar && !isOutOfGeofence && !isOfflineRejected && !isOfflineNeedsReview) {
         // Skip pembuatan approval keterlambatan
       } else {
         // Presensi butuh persetujuan:
@@ -2019,19 +2165,32 @@ export function saveAttendance(record) {
           }
         }
 
-        const approvalType = isDinasLuar ? 'DINAS_LUAR' : (isOutOfGeofence ? 'OUT_OF_GEOFENCE' : 'LATE_JUSTIFICATION');
+        const isOnlyOfflineReview = (isOfflineRejected || isOfflineNeedsReview) && !isDinasLuar && !isOutOfGeofence && (isFlexible || finalIsLate !== 1);
+        const approvalType = isDinasLuar
+          ? 'DINAS_LUAR'
+          : isOutOfGeofence
+          ? 'OUT_OF_GEOFENCE'
+          : isOnlyOfflineReview
+          ? 'ATTENDANCE_CORRECTION'
+          : 'LATE_JUSTIFICATION';
 
       const distText = record.location?.distanceMeters ? ` (${record.location.distanceMeters >= 1000 ? (record.location.distanceMeters / 1000).toFixed(1) + ' km' : record.location.distanceMeters + 'm'})` : '';
       const approvalTitle = isDinasLuar
         ? `Pengajuan Dinas Luar Mendadak: ${record.dinasLuarDetails?.clientName || 'Klien Luar'}`
         : isOutOfGeofence
         ? `Persetujuan Presensi Luar Area${distText}`
+        : isOnlyOfflineReview
+        ? (isOfflineRejected ? `Verifikasi Waktu Offline Ditolak - ${record.employeeName}` : `Verifikasi Sinkronisasi Offline Tertunda (${record.offlineSyncDelayMinutes} Mnt) - ${record.employeeName}`)
         : `Justifikasi Keterlambatan (${finalLateMinutes} Menit)`;
 
       const approvalDesc = isDinasLuar
         ? `Tujuan: ${record.dinasLuarDetails?.destination} | Alasan: ${record.dinasLuarDetails?.purpose}`
         : isOutOfGeofence
         ? `Catatan Luar Area${distText}: ${record.outOfRangeReason || record.note || 'Presensi di luar radius resmi'}`
+        : isOnlyOfflineReview
+        ? (isOfflineRejected
+          ? `[Peringatan Validasi Waktu Offline - Menggunakan Waktu Server] Timestamp offline di luar batas toleransi dan otomatis diganti waktu server (${record.serverVerifiedTime || finalCheckIn} WIB).`
+          : `[Sinkronisasi Offline Tertunda ${record.offlineSyncDelayMinutes} Mnt - Verifikasi HR] Tercatat offline pukul ${record.offlineCapturedTime || finalCheckIn} WIB, diterima server pukul ${record.serverVerifiedTime || '-'} WIB.`)
         : `Alasan Keterlambatan: ${finalLateReason || 'Keterlambatan operasional'}`;
 
       const projInfo = resolveEmployeeProjectAndPm(record.employeeId);
@@ -2106,11 +2265,13 @@ export function saveAttendance(record) {
     }
   } else {
     // attType === 'CHECK_OUT'
+    const isOfflineRejected = record.offlineSyncRejected === true;
+    const isOfflineNeedsReview = Boolean(mergedData.offlineSyncNeedsReview && record.isOfflineSync === true && record.offlineSyncValidated === true);
     const isEarlyCheckOut = !isFlexible && Boolean(mergedData.isEarlyCheckOut);
     const isMissingCheckIn = !finalCheckIn && Boolean(finalCheckOut);
-    const checkOutNeedsApproval = isEarlyCheckOut || isMissingCheckIn;
+    const checkOutNeedsApproval = isEarlyCheckOut || isMissingCheckIn || isOfflineRejected || isOfflineNeedsReview;
 
-    if (!checkOutNeedsApproval || (isFlexible && !isMissingCheckIn)) {
+    if (!checkOutNeedsApproval || (isFlexible && !isMissingCheckIn && !isOfflineRejected && !isOfflineNeedsReview)) {
       // Kepulangan normal (atau Mode Fleksibel):
       // Bersihkan pengajuan EARLY_CHECKOUT / ATTENDANCE_CORRECTION lama jika ada
       for (const app of existingPendingApprovals) {
@@ -2121,7 +2282,7 @@ export function saveAttendance(record) {
       }
     } else {
       // MUTLAK: Mode fleksibel tidak pernah membuat approval pulang awal (EARLY_CHECKOUT)
-      if (isFlexible && !isMissingCheckIn) {
+      if (isFlexible && !isMissingCheckIn && !isOfflineRejected && !isOfflineNeedsReview) {
         // Skip approval apa pun
       } else {
         const approvalId = isEarlyCheckOut ? `APPR-EARLY-${targetId}` : `APPR-${targetId}`;
@@ -2139,11 +2300,19 @@ export function saveAttendance(record) {
 
       const approvalTitle = isEarlyCheckOut
         ? `Persetujuan Pulang Lebih Awal (${earlyMins} Menit Sebelum ${schedOut} WIB) - ${record.employeeName}`
-        : `Persetujuan Presensi Tanpa Absen Masuk - ${record.employeeName}`;
+        : isMissingCheckIn
+        ? `Persetujuan Presensi Tanpa Absen Masuk - ${record.employeeName}`
+        : isOfflineRejected
+        ? `Verifikasi Waktu Offline Pulang Ditolak - ${record.employeeName}`
+        : `Verifikasi Sinkronisasi Offline Pulang Tertunda (${record.offlineSyncDelayMinutes} Mnt) - ${record.employeeName}`;
 
       const approvalDesc = isEarlyCheckOut
         ? `Karyawan melakukan Absen Pulang pukul ${finalCheckOut} WIB sebelum jam selesai operasional (${schedOut} WIB, selisih ${earlyMins} menit). Alasan: ${mergedData.earlyCheckOutReason || 'Izin pulang mendahului jam operasional proyek/kantor'}. Memerlukan persetujuan berjenjang PKM dan HR.`
-        : `Karyawan melakukan Absen Pulang pukul ${finalCheckOut} WIB tanpa rekam Absen Masuk pada tanggal ${record.date}. Status saat ini Tidak Absen (Alpa) dan memerlukan peninjauan kehadiran oleh PM terkait kemudian HR Manager.`;
+        : isMissingCheckIn
+        ? `Karyawan melakukan Absen Pulang pukul ${finalCheckOut} WIB tanpa rekam Absen Masuk pada tanggal ${record.date}. Status saat ini Tidak Absen (Alpa) dan memerlukan peninjauan kehadiran oleh PM terkait kemudian HR Manager.`
+        : isOfflineRejected
+        ? `[Peringatan Validasi Waktu Offline - Menggunakan Waktu Server] Timestamp offline pulang di luar batas toleransi dan otomatis diganti waktu server (${record.serverVerifiedTime || finalCheckOut} WIB).`
+        : `[Sinkronisasi Offline Tertunda ${record.offlineSyncDelayMinutes} Mnt - Verifikasi HR] Pulang tercatat offline pukul ${record.offlineCapturedTime || finalCheckOut} WIB, diterima server pukul ${record.serverVerifiedTime || '-'} WIB.`;
 
       const projInfo = resolveEmployeeProjectAndPm(record.employeeId);
       const hasPm = Boolean(projInfo?.projectManagerId && !projInfo.isEmployeeThePm);

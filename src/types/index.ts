@@ -400,6 +400,16 @@ export interface AttendanceRecord {
   hrCorrectedBy?: string;
   hrCorrectedAt?: string;
   originalStatus?: string;
+  isOfflineSync?: boolean;
+  offlineQueueId?: string;
+  offlineCapturedAt?: string;
+  offlineCapturedDate?: string;
+  offlineCapturedTime?: string;
+  offlineSyncedAt?: string;
+  offlineSyncDelayMinutes?: number;
+  offlineSyncRejected?: boolean;
+  serverVerifiedDate?: string;
+  serverVerifiedTime?: string;
 }
 
 export type LeaveType =

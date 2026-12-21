@@ -35,16 +35,23 @@ export interface BootstrapResponse {
 
 let currentAuthToken: string | null = typeof window !== 'undefined' ? localStorage.getItem('prime_hris_token') : null;
 
-async function fetchWithRetry(url: string, options: RequestInit, retries = 2, delayMs = 300): Promise<Response> {
+async function fetchWithRetry(url: string, options: RequestInit, retries = 2, delayMs = 300, timeoutMs = 15000): Promise<Response> {
   for (let attempt = 0; attempt <= retries; attempt++) {
+    const useInternalAbort = !options.signal && typeof AbortController !== 'undefined';
+    const controller = useInternalAbort ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
     try {
-      return await fetch(url, options);
+      return await fetch(url, controller ? { ...options, signal: controller.signal } : options);
     } catch (err: any) {
-      if (attempt < retries && (err?.name === 'TypeError' || err?.message?.toLowerCase().includes('fetch'))) {
+      const isOnline = typeof navigator === 'undefined' || navigator.onLine;
+      const isRetryable = err?.name === 'TypeError' || err?.name === 'AbortError' || err?.message?.toLowerCase().includes('fetch');
+      if (attempt < retries && isOnline && isRetryable) {
         await new Promise(r => setTimeout(r, delayMs * (attempt + 1)));
         continue;
       }
       throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
   throw new Error('Permintaan gagal setelah beberapa kali mencoba');
@@ -301,14 +308,17 @@ export const api = {
       newEndDate: string;
     };
   }> {
+    const maxRetries = (typeof navigator !== 'undefined' && !navigator.onLine) ? 0 : 1;
     const res = await fetchWithRetry('/api/attendance', {
       method: 'POST',
       headers: api.getAuthHeaders(),
       body: JSON.stringify(record)
-    });
+    }, maxRetries, 400);
     if (!res.ok) {
       const errData = await res.json().catch(() => null);
-      throw new Error(errData?.error || `Gagal menyimpan presensi ke server: ${res.statusText}`);
+      const err: any = new Error(errData?.error || `Gagal menyimpan presensi ke server: ${res.statusText}`);
+      err.status = res.status;
+      throw err;
     }
     const data = await res.json();
     if (!data || data.success !== true || !data.record?.id) {

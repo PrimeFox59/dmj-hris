@@ -53,6 +53,7 @@ import {
 } from './utils/approvalAuthorityHelper';
 import { api } from './services/api';
 import { rtcService } from './services/rtcService';
+import { flushOfflineQueue, getOfflineQueue } from './services/offlineAttendanceQueue';
 
 export function App() {
   // Public Kiosk Portal Mode (Tanpa Login)
@@ -1120,75 +1121,153 @@ export function App() {
     };
   }, [currentUser]);
 
+  // Reconcile server attendance response into local React state (SSOT for online submit & offline queue flush)
+  const reconcileAttendanceResponse = (record: AttendanceRecord, res: any) => {
+    const canonicalRecord = res?.record ? { ...record, ...res.record } : record;
+    setAttendances(prev => {
+      const existing = prev.find(a => a.id === canonicalRecord.id || (a.employeeId === canonicalRecord.employeeId && a.date === canonicalRecord.date));
+      const merged = existing ? {
+        ...existing,
+        ...canonicalRecord,
+        checkInLocation: canonicalRecord.checkInLocation || existing.checkInLocation || existing.location,
+        checkOutLocation: canonicalRecord.checkOutLocation || existing.checkOutLocation,
+        checkInNote: canonicalRecord.checkInNote || existing.checkInNote || (existing.attendanceType === 'CHECK_IN' ? existing.note : undefined),
+        checkOutNote: canonicalRecord.checkOutNote || existing.checkOutNote || (existing.attendanceType === 'CHECK_OUT' ? existing.note : undefined),
+        checkInBiometric: canonicalRecord.checkInBiometric || existing.checkInBiometric || existing.biometricVerification,
+        checkOutBiometric: canonicalRecord.checkOutBiometric || existing.checkOutBiometric || (canonicalRecord.attendanceType === 'CHECK_OUT' ? canonicalRecord.biometricVerification : undefined)
+      } : canonicalRecord;
+      const rest = prev.filter(a => a.id !== merged.id && !(a.employeeId === merged.employeeId && a.date === merged.date));
+      return [merged, ...rest];
+    });
+
+    // Reconcile approvals from backend Single Source of Truth (SSOT)
+    if (res && res.removedApprovalIds && res.removedApprovalIds.length > 0) {
+      const removedSet = new Set(res.removedApprovalIds);
+      setApprovals(prev => prev.filter(a => !removedSet.has(a.id)));
+    }
+
+    if (res && res.approvalItem) {
+      const newItem = res.approvalItem;
+      setApprovals(prev => {
+        const idx = prev.findIndex(a => a.id === newItem.id);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = { ...next[idx], ...newItem };
+          return next;
+        }
+        return [newItem, ...prev];
+      });
+    }
+
+    // Reconcile Early Return & Forfeited Leave updates
+    if (res && res.updatedLeaveApproval) {
+      const updatedAppr = res.updatedLeaveApproval;
+      setApprovals(prev => prev.map(a => a.id === updatedAppr.id ? { ...a, ...updatedAppr } : a));
+    }
+
+    if (res && res.updatedEmployee) {
+      const updatedEmp = res.updatedEmployee;
+      setEmployees(prev => prev.map(e => e.id === updatedEmp.id ? { ...e, ...updatedEmp } : e));
+      if (currentUser && (currentUser.id === updatedEmp.id || (currentUser.nik && currentUser.nik === updatedEmp.nik))) {
+        setCurrentUser(prev => prev ? { ...prev, ...updatedEmp } : prev);
+      }
+    }
+
+    if (res && res.earlyReturnInfo && res.earlyReturnInfo.detected) {
+      const { forfeitedDays, actualUsedDays, returnDate } = res.earlyReturnInfo;
+      showLiveToast(
+        `✈️ Cuti Roster Ditutup Lebih Awal: Presensi aktif per ${returnDate} (${actualUsedDays} hari cuti riil). Sisa ${forfeitedDays} hari cuti HANGUS (tidak terakumulasi ke periode berikutnya).`,
+        'warn'
+      );
+
+      showSystemNotification('✈️ Cuti Roster Ditutup Lebih Awal • DMJ HRIS', {
+        body: `Presensi diterima. Cuti ditutup per ${returnDate}. Sisa ${forfeitedDays} hari HANGUS dan tidak diakumulasikan ke periode cuti berikutnya.`,
+        tag: `early-return-${res.earlyReturnInfo.approvalId}`,
+        url: '/?tab=approvals'
+      });
+    }
+  };
+
+  // Automatic background offline attendance queue flusher (strictly tied to authenticated real user, disabled during impersonation)
+  const ownerEmployeeId = authUser?.employeeId || authUser?.employee?.id || '';
+  useEffect(() => {
+    if (!authUser?.id || !ownerEmployeeId || impersonatorUser) return;
+
+    const runOfflineFlush = async (options?: { force?: boolean; includeFailed?: boolean }) => {
+      if (!api.getAuthToken()) return;
+      if (!options?.force && typeof navigator !== 'undefined' && !navigator.onLine) return;
+      const pending = await getOfflineQueue(ownerEmployeeId);
+      if (pending.length === 0) return;
+
+      const result = await flushOfflineQueue((rec) => api.saveAttendance(rec), {
+        ...options,
+        employeeId: ownerEmployeeId
+      });
+      for (const synced of result.syncedItems) {
+        reconcileAttendanceResponse(synced.item.record, synced.response);
+      }
+      if (result.syncedItems.length > 0) {
+        showLiveToast(
+          `✓ ${result.syncedItems.length} presensi offline berhasil disinkronkan sesuai jam asli!`,
+          'success'
+        );
+      }
+      if (result.removedConflictCount > 0) {
+        showLiveToast(
+          `${result.removedConflictCount} presensi offline sudah tercatat sebelumnya di server.`,
+          'info'
+        );
+      }
+      if (result.failedCount > 0) {
+        showLiveToast(
+          `${result.failedCount} presensi offline gagal divalidasi server — silakan cek banner Sync.`,
+          'warn'
+        );
+      }
+      if (result.authPaused) {
+        showLiveToast('Sinkronisasi presensi offline ditunda: silakan login kembali.', 'warn');
+      }
+    };
+
+    runOfflineFlush();
+
+    const handleOnline = () => { runOfflineFlush(); };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') runOfflineFlush();
+    };
+    const handleManualSync = () => { runOfflineFlush({ force: true, includeFailed: true }); };
+
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('prime_hris_request_offline_sync', handleManualSync);
+    window.addEventListener('prime_hris_auth_changed', handleOnline);
+
+    const unsubConn = rtcService.onConnectionChange((connected) => {
+      if (connected) runOfflineFlush();
+    });
+
+    const intervalId = setInterval(() => {
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        runOfflineFlush();
+      }
+    }, 30000);
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('prime_hris_request_offline_sync', handleManualSync);
+      window.removeEventListener('prime_hris_auth_changed', handleOnline);
+      unsubConn();
+      clearInterval(intervalId);
+    };
+  }, [authUser?.id, ownerEmployeeId, impersonatorUser?.id]);
+
   // Submit new attendance record (Always promote most recent activity to index 0)
   const handleAttendanceSubmit = async (record: AttendanceRecord) => {
     // Save to authoritative SQLite backend first: only update local state after server confirms
     try {
       const res = await api.saveAttendance(record);
-      const canonicalRecord = res?.record ? { ...record, ...res.record } : record;
-      setAttendances(prev => {
-        const existing = prev.find(a => a.id === canonicalRecord.id || (a.employeeId === canonicalRecord.employeeId && a.date === canonicalRecord.date));
-        const merged = existing ? {
-          ...existing,
-          ...canonicalRecord,
-          checkInLocation: canonicalRecord.checkInLocation || existing.checkInLocation || existing.location,
-          checkOutLocation: canonicalRecord.checkOutLocation || existing.checkOutLocation,
-          checkInNote: canonicalRecord.checkInNote || existing.checkInNote || (existing.attendanceType === 'CHECK_IN' ? existing.note : undefined),
-          checkOutNote: canonicalRecord.checkOutNote || existing.checkOutNote || (existing.attendanceType === 'CHECK_OUT' ? existing.note : undefined),
-          checkInBiometric: canonicalRecord.checkInBiometric || existing.checkInBiometric || existing.biometricVerification,
-          checkOutBiometric: canonicalRecord.checkOutBiometric || existing.checkOutBiometric || (canonicalRecord.attendanceType === 'CHECK_OUT' ? canonicalRecord.biometricVerification : undefined)
-        } : canonicalRecord;
-        const rest = prev.filter(a => a.id !== merged.id && !(a.employeeId === merged.employeeId && a.date === merged.date));
-        return [merged, ...rest];
-      });
-
-      // Reconcile approvals from backend Single Source of Truth (SSOT)
-      if (res && res.removedApprovalIds && res.removedApprovalIds.length > 0) {
-        const removedSet = new Set(res.removedApprovalIds);
-        setApprovals(prev => prev.filter(a => !removedSet.has(a.id)));
-      }
-
-      if (res && res.approvalItem) {
-        const newItem = res.approvalItem;
-        setApprovals(prev => {
-          const idx = prev.findIndex(a => a.id === newItem.id);
-          if (idx >= 0) {
-            const next = [...prev];
-            next[idx] = { ...next[idx], ...newItem };
-            return next;
-          }
-          return [newItem, ...prev];
-        });
-      }
-
-      // Reconcile Early Return & Forfeited Leave updates
-      if (res && res.updatedLeaveApproval) {
-        const updatedAppr = res.updatedLeaveApproval;
-        setApprovals(prev => prev.map(a => a.id === updatedAppr.id ? { ...a, ...updatedAppr } : a));
-      }
-
-      if (res && res.updatedEmployee) {
-        const updatedEmp = res.updatedEmployee;
-        setEmployees(prev => prev.map(e => e.id === updatedEmp.id ? { ...e, ...updatedEmp } : e));
-        if (currentUser && (currentUser.id === updatedEmp.id || (currentUser.nik && currentUser.nik === updatedEmp.nik))) {
-          setCurrentUser(prev => prev ? { ...prev, ...updatedEmp } : prev);
-        }
-      }
-
-      if (res && res.earlyReturnInfo && res.earlyReturnInfo.detected) {
-        const { forfeitedDays, actualUsedDays, returnDate } = res.earlyReturnInfo;
-        showLiveToast(
-          `✈️ Cuti Roster Ditutup Lebih Awal: Presensi aktif per ${returnDate} (${actualUsedDays} hari cuti riil). Sisa ${forfeitedDays} hari cuti HANGUS (tidak terakumulasi ke periode berikutnya).`,
-          'warn'
-        );
-
-        showSystemNotification('✈️ Cuti Roster Ditutup Lebih Awal • DMJ HRIS', {
-          body: `Presensi diterima. Cuti ditutup per ${returnDate}. Sisa ${forfeitedDays} hari HANGUS dan tidak diakumulasikan ke periode cuti berikutnya.`,
-          tag: `early-return-${res.earlyReturnInfo.approvalId}`,
-          url: '/?tab=approvals'
-        });
-      }
-
+      reconcileAttendanceResponse(record, res);
       return res;
     } catch (err) {
       console.error('Failed to save attendance to SQLite', err);
