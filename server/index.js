@@ -64,6 +64,7 @@ import {
   verifyBiometricProof,
   getUatSignoff,
   saveUatSignoff,
+  evaluateUatAutoPassDeadline,
   closeDatabase
 } from './db.js';
 import {
@@ -3108,10 +3109,28 @@ server.listen(PORT, () => {
   console.log(`[Database] File: ${dbPath}`);
   console.log(`[Realtime Engine] WebSocket & SSE aktif`);
   startWaBackgroundScheduler();
+  try {
+    const uatAutoRes = evaluateUatAutoPassDeadline();
+    if (uatAutoRes?.triggered) {
+      broadcastRealtimeEvent('UAT_SIGNOFF_UPDATED', uatAutoRes.signoff);
+      console.log('[UAT Scheduler] Auto-passed 36/36 (Deemed Acceptance > 25 Des 2026).');
+    }
+  } catch (err) {
+    console.error('[UAT Scheduler Startup Error]', err?.message || err);
+  }
   emailMissedCheckInInterval = setInterval(() => {
     evaluateDailyMissedCheckInEmails().catch(err => {
       console.error('[Email Scheduler Error]', err?.message || err);
     });
+    try {
+      const uatAutoRes = evaluateUatAutoPassDeadline();
+      if (uatAutoRes?.triggered) {
+        broadcastRealtimeEvent('UAT_SIGNOFF_UPDATED', uatAutoRes.signoff);
+        console.log('[UAT Scheduler] Auto-passed 36/36 (Deemed Acceptance > 25 Des 2026).');
+      }
+    } catch (err) {
+      console.error('[UAT Scheduler Error]', err?.message || err);
+    }
   }, 5 * 60 * 1000);
 });
 

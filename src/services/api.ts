@@ -983,6 +983,8 @@ export const api = {
       signedBy: string;
       notes: string;
       updatedAt: string | null;
+      autoPassDeadline?: string;
+      isAutoPassed?: boolean;
     };
   }> {
     const res = await fetch('/api/uat-signoff', { headers: api.getAuthHeaders() });

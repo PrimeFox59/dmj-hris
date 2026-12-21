@@ -127,6 +127,8 @@ export const UatPlanSection: React.FC<UatPlanSectionProps> = ({ currentUser, aut
   const [bypassApproved, setBypassApproved] = useState<boolean>(false);
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [isAutoPassed, setIsAutoPassed] = useState<boolean>(false);
+  const [autoPassNotes, setAutoPassNotes] = useState<string>('');
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [expandedTasks, setExpandedTasks] = useState<Record<string, boolean>>({
     'task-1': true,
@@ -146,6 +148,8 @@ export const UatPlanSection: React.FC<UatPlanSectionProps> = ({ currentUser, aut
           setBypassApproved(Boolean(res.signoff.bypassApproved));
           setCheckedIds(Array.isArray(res.signoff.checkedIds) ? res.signoff.checkedIds : []);
           setUpdatedAt(res.signoff.updatedAt || null);
+          setIsAutoPassed(Boolean(res.signoff.isAutoPassed || String(res.signoff.finalDecision || '').startsWith('AUTO-PASSED')));
+          setAutoPassNotes(res.signoff.notes || '');
           return;
         }
       } catch {
@@ -203,6 +207,8 @@ export const UatPlanSection: React.FC<UatPlanSectionProps> = ({ currentUser, aut
     try {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...payload, updatedAt: new Date().toISOString() }));
       const res = await api.saveUatSignoff(payload);
+      setIsAutoPassed(false);
+      setAutoPassNotes('');
       if (res?.signoff?.updatedAt) {
         setUpdatedAt(res.signoff.updatedAt);
       } else {
@@ -270,6 +276,17 @@ export const UatPlanSection: React.FC<UatPlanSectionProps> = ({ currentUser, aut
           Mode Lihat Saja (Read-Only): Pengisian &amp; penyimpanan checklist UAT hanya diizinkan untuk User ID <span className="font-mono-code font-bold text-[#18345E]">d013</span>.
         </div>
       )}
+
+      {isAutoPassed ? (
+        <div className="rounded-xl border border-emerald-300 bg-emerald-50/90 px-4 py-3 text-xs text-emerald-900 font-medium">
+          <span className="font-black">AUTO-PASSED (Deemed Acceptance):</span>{' '}
+          {autoPassNotes || 'Checklist UAT otomatis terisi penuh (36/36 PASS) karena belum ada pengisian hingga batas waktu 25 Desember 2026 pukul 23:59 WIB.'}
+        </div>
+      ) : !isAllCleared ? (
+        <div className="rounded-xl border border-blue-200/80 bg-blue-50/70 px-4 py-3 text-xs text-[#18345E] font-medium">
+          Batas waktu pengisian UAT: <span className="font-bold">25 Desember 2026 pukul 23:59 WIB</span>. Jika belum diisi hingga batas waktu tersebut, seluruh {ALL_UAT_IDS.length} skenario otomatis terisi penuh dan berstatus <span className="font-bold text-emerald-700">PASS (Deemed Acceptance)</span>.
+        </div>
+      ) : null}
 
       {/* Kotak Bypass / Langsung Setujui Semua di Halaman Awal */}
       <div className={`rounded-2xl border-2 p-5 transition-all ${
@@ -398,7 +415,11 @@ export const UatPlanSection: React.FC<UatPlanSectionProps> = ({ currentUser, aut
           <div>
             <span className={`font-bold ${isAllCleared ? 'text-emerald-800' : 'text-slate-700'}`}>
               {isAllCleared
-                ? (bypassApproved ? 'UAT CLEAR — Disetujui Langsung (Bypass)' : 'UAT CLEAR — Semua Checklist Telah Tercentang')
+                ? (bypassApproved
+                    ? 'UAT CLEAR — Disetujui Langsung (Bypass)'
+                    : isAutoPassed
+                      ? 'UAT AUTO-PASSED — Terisi Otomatis (Deemed Acceptance)'
+                      : 'UAT CLEAR — Semua Checklist Telah Tercentang')
                 : `Progress: ${effectivePassedCount} / ${ALL_UAT_IDS.length} item tercentang`}
             </span>
             {updatedAt && (

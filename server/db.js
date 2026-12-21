@@ -6685,9 +6685,19 @@ export function importAttendancesBatch(rows, mode = 'replace', operatorUser = nu
 // =============================================================================
 // UAT CHECKLIST & SIGN-OFF PERSISTENCE (HR MANAGER)
 // =============================================================================
-export function getUatSignoff(docId = 'PX/DMJ-HRIS/UAT/2026/001-FINAL') {
-  const db = getDatabase();
-  const row = db.prepare('SELECT * FROM uat_signoffs WHERE id = ?;').get(docId);
+export const UAT_DEFAULT_DOC_ID = 'PX/DMJ-HRIS/UAT/2026/001-FINAL';
+// Deadline: akhir hari 25 Desember 2026 WIB -> otomatis terisi mulai 26 Des 2026 00:00:00 WIB
+export const UAT_AUTO_PASS_DEADLINE_ISO = '2026-12-26T00:00:00+07:00';
+export const UAT_ALL_IDS = [
+  'UAT-1.1', 'UAT-1.2', 'UAT-1.3', 'UAT-1.4', 'UAT-1.5', 'UAT-1.6', 'UAT-1.7',
+  'UAT-2.1', 'UAT-2.2', 'UAT-2.3', 'UAT-2.4', 'UAT-2.5', 'UAT-2.6', 'UAT-2.7', 'UAT-2.8', 'UAT-2.9', 'UAT-2.10',
+  'UAT-3.1', 'UAT-3.2', 'UAT-3.3', 'UAT-3.4', 'UAT-3.5', 'UAT-3.6',
+  'UAT-4.1', 'UAT-4.2', 'UAT-4.3',
+  'UAT-5.1', 'UAT-5.2', 'UAT-5.3', 'UAT-5.4', 'UAT-5.5',
+  'UAT-6.1', 'UAT-6.2', 'UAT-6.3', 'UAT-6.4', 'UAT-6.5'
+];
+
+function formatUatSignoffRow(row, docId = UAT_DEFAULT_DOC_ID) {
   if (!row) {
     return {
       id: docId,
@@ -6696,7 +6706,9 @@ export function getUatSignoff(docId = 'PX/DMJ-HRIS/UAT/2026/001-FINAL') {
       finalDecision: '',
       signedBy: '',
       notes: '',
-      updatedAt: null
+      updatedAt: null,
+      autoPassDeadline: UAT_AUTO_PASS_DEADLINE_ISO,
+      isAutoPassed: false
     };
   }
   let checkedIds = [];
@@ -6705,15 +6717,82 @@ export function getUatSignoff(docId = 'PX/DMJ-HRIS/UAT/2026/001-FINAL') {
   } catch {
     checkedIds = [];
   }
+  const finalDecision = row.final_decision || '';
   return {
     id: row.id,
     bypassApproved: Boolean(row.bypass_approved),
     checkedIds: Array.isArray(checkedIds) ? checkedIds : [],
-    finalDecision: row.final_decision || '',
+    finalDecision,
     signedBy: row.signed_by || '',
     notes: row.notes || '',
-    updatedAt: row.updated_at || null
+    updatedAt: row.updated_at || null,
+    autoPassDeadline: UAT_AUTO_PASS_DEADLINE_ISO,
+    isAutoPassed: finalDecision.startsWith('AUTO-PASSED')
   };
+}
+
+export function evaluateUatAutoPassDeadline(docId = UAT_DEFAULT_DOC_ID, nowMs = Date.now()) {
+  if (docId !== UAT_DEFAULT_DOC_ID) {
+    return { triggered: false, reason: 'non_default_doc' };
+  }
+  const deadlineMs = Date.parse(UAT_AUTO_PASS_DEADLINE_ISO);
+  if (!Number.isFinite(deadlineMs) || nowMs < deadlineMs) {
+    return { triggered: false, reason: 'before_deadline' };
+  }
+
+  const db = getDatabase();
+  const existing = db.prepare('SELECT * FROM uat_signoffs WHERE id = ?;').get(docId);
+  if (existing) {
+    let existingChecked = [];
+    try { existingChecked = JSON.parse(existing.checked_ids_json || '[]'); } catch { existingChecked = []; }
+    if (Boolean(existing.bypass_approved) || (Array.isArray(existingChecked) && existingChecked.length > 0)) {
+      return { triggered: false, reason: 'already_filled' };
+    }
+  }
+
+  const finalDecision = 'AUTO-PASSED (DEEMED ACCEPTANCE - LEWAT BATAS 25 DES 2026)';
+  const signedBy = 'Sistem Otomatis (Deemed Acceptance)';
+  const notes = 'Otomatis terisi penuh (36/36 PASS) karena belum ada pengisian checklist UAT hingga batas waktu 25 Desember 2026 pukul 23:59 WIB.';
+  const nowIso = new Date(nowMs).toISOString();
+
+  const res = db.prepare(`
+    INSERT INTO uat_signoffs (id, bypass_approved, checked_ids_json, final_decision, signed_by, notes, updated_at)
+    VALUES (?, 0, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      checked_ids_json = excluded.checked_ids_json,
+      final_decision = excluded.final_decision,
+      signed_by = excluded.signed_by,
+      notes = excluded.notes,
+      updated_at = excluded.updated_at
+    WHERE uat_signoffs.bypass_approved = 0
+      AND (uat_signoffs.checked_ids_json IS NULL OR uat_signoffs.checked_ids_json = '[]');
+  `).run(docId, JSON.stringify(UAT_ALL_IDS), finalDecision, signedBy, notes, nowIso);
+
+  if (!res || res.changes === 0) {
+    return { triggered: false, reason: 'already_filled_concurrent' };
+  }
+
+  addAuditLog({
+    action: 'UAT_AUTO_PASSED_DEADLINE',
+    entity: 'uat_signoffs',
+    entityId: docId,
+    userName: signedBy,
+    userLoginId: 'system',
+    userRole: 'system',
+    module: 'UAT',
+    status: 'SUCCESS',
+    details: `UAT otomatis terisi penuh (${UAT_ALL_IDS.length}/${UAT_ALL_IDS.length} PASS) & berstatus Deemed Acceptance karena belum ada pengisian hingga 25 Desember 2026 23:59 WIB.`
+  });
+
+  const updatedRow = db.prepare('SELECT * FROM uat_signoffs WHERE id = ?;').get(docId);
+  return { triggered: true, signoff: formatUatSignoffRow(updatedRow, docId) };
+}
+
+export function getUatSignoff(docId = UAT_DEFAULT_DOC_ID) {
+  evaluateUatAutoPassDeadline(docId);
+  const db = getDatabase();
+  const row = db.prepare('SELECT * FROM uat_signoffs WHERE id = ?;').get(docId);
+  return formatUatSignoffRow(row, docId);
 }
 
 export function saveUatSignoff(payload = {}, user = null) {
