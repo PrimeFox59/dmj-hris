@@ -2675,42 +2675,58 @@ export function updateApproval(id, status, reviewNote, reviewedBy = 'Direksi / H
     }
 
     const scope = item.correctionScope || 'BOTH';
-    let checkIn = attRecord.checkInTime || null;
-    if (scope !== 'CHECK_OUT' && item.targetCheckInTime) {
-      checkIn = item.targetCheckInTime.replace(/\./g, ':');
+    const existingCheckIn = attRecord.checkInTime && String(attRecord.checkInTime).trim() !== ''
+      ? String(attRecord.checkInTime).trim()
+      : null;
+    const existingCheckOut = attRecord.checkOutTime && String(attRecord.checkOutTime).trim() !== ''
+      ? String(attRecord.checkOutTime).trim()
+      : null;
+
+    // Defense-in-depth immutability: never overwrite already-recorded check-in / check-out times
+    let checkIn = existingCheckIn;
+    if (!checkIn && scope !== 'CHECK_OUT' && item.targetCheckInTime) {
+      checkIn = String(item.targetCheckInTime).replace(/\./g, ':');
     }
-    let checkOut = attRecord.checkOutTime || null;
-    if (scope !== 'CHECK_IN' && item.targetCheckOutTime) {
-      checkOut = item.targetCheckOutTime.replace(/\./g, ':');
+    let checkOut = existingCheckOut;
+    if (!checkOut && scope !== 'CHECK_IN' && item.targetCheckOutTime) {
+      checkOut = String(item.targetCheckOutTime).replace(/\./g, ':');
     }
-    const rawStatus = item.targetStatus || attRecord.status || 'ON_TIME';
+    const preserveExistingCheckInStatus = Boolean(existingCheckIn && !item.attendanceRecordId && attRecord.status);
+    const rawStatus = preserveExistingCheckInStatus
+      ? attRecord.status
+      : (item.targetStatus || attRecord.status || 'ON_TIME');
     const attStatus = (!checkIn && rawStatus === 'ON_TIME') ? 'ALPA' : rawStatus;
 
     attRecord.id = attId;
     attRecord.checkInTime = checkIn;
     attRecord.checkOutTime = checkOut;
     attRecord.status = attStatus;
-    attRecord.isLate = attStatus === 'LATE';
-    if (attStatus === 'LATE') {
-      const explicitLate = Number(item.lateMinutes);
-      if (Number.isFinite(explicitLate) && explicitLate > 0) {
-        attRecord.lateMinutes = explicitLate;
-      } else if (checkIn) {
-        const sched = getEmployeeProjectSchedule(item.employeeId);
-        if (sched.isFlexible) {
-          attRecord.lateMinutes = 0;
+    if (preserveExistingCheckInStatus) {
+      attRecord.isLate = Boolean(attRecord.isLate || attStatus === 'LATE');
+      attRecord.lateMinutes = Number(attRecord.lateMinutes) || 0;
+    } else {
+      attRecord.isLate = attStatus === 'LATE';
+      if (attStatus === 'LATE') {
+        const explicitLate = Number(item.lateMinutes);
+        if (Number.isFinite(explicitLate) && explicitLate > 0) {
+          attRecord.lateMinutes = explicitLate;
+        } else if (checkIn) {
+          const sched = getEmployeeProjectSchedule(item.employeeId);
+          if (sched.isFlexible) {
+            attRecord.lateMinutes = 0;
+          } else {
+            const [inH, inM] = String(checkIn).replace(/\./g, ':').split(':').map(Number);
+            const [cutH, cutM] = String(sched.cutoffTime || '08:15').replace(/\./g, ':').split(':').map(Number);
+            attRecord.lateMinutes = (Number.isFinite(inH) && Number.isFinite(inM) && Number.isFinite(cutH) && Number.isFinite(cutM))
+              ? Math.max(0, (inH * 60 + inM) - (cutH * 60 + cutM))
+              : 0;
+          }
         } else {
-          const [inH, inM] = String(checkIn).replace(/\./g, ':').split(':').map(Number);
-          const [cutH, cutM] = String(sched.cutoffTime || '08:15').replace(/\./g, ':').split(':').map(Number);
-          attRecord.lateMinutes = (Number.isFinite(inH) && Number.isFinite(inM) && Number.isFinite(cutH) && Number.isFinite(cutM))
-            ? Math.max(0, (inH * 60 + inM) - (cutH * 60 + cutM))
-            : 0;
+          attRecord.lateMinutes = 0;
         }
       } else {
         attRecord.lateMinutes = 0;
       }
-    } else {
-      attRecord.lateMinutes = 0;
     }
     attRecord.approvalStatus = 'APPROVED';
     attRecord.approvedBy = reviewedBy;
@@ -2881,8 +2897,70 @@ export function updateApproval(id, status, reviewNote, reviewedBy = 'Direksi / H
   return { success: true, item, updatedAttendance, updatedEmployee };
 }
 
+/**
+ * Authoritative validation for self-service attendance correction slots.
+ * Once checkInTime or checkOutTime is recorded for (employeeId, targetDate),
+ * that slot becomes immutable and cannot be modified via self-service correction.
+ */
+export function validateAttendanceCorrectionSlot(db, employeeId, targetDate, scope = 'BOTH') {
+  const cleanDate = String(targetDate || '').trim();
+  const canonicalEmpId = getEmployeeByIdentifier(employeeId)?.id || String(employeeId || '').trim();
+  if (!canonicalEmpId || !cleanDate || !/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    return { allowed: false, error: 'Identitas karyawan atau tanggal koreksi tidak valid.' };
+  }
+
+  const row = db
+    .prepare('SELECT id, checkInTime, checkOutTime, status FROM attendances WHERE employeeId = ? AND date = ? LIMIT 1;')
+    .get(canonicalEmpId, cleanDate);
+
+  const checkInVal = row?.checkInTime ? String(row.checkInTime).trim() : '';
+  const checkOutVal = row?.checkOutTime ? String(row.checkOutTime).trim() : '';
+  const hasCheckIn = Boolean(checkInVal);
+  const hasCheckOut = Boolean(checkOutVal);
+
+  const rawScope = String(scope || 'BOTH').trim().toUpperCase();
+  const normScope = rawScope === 'CHECK_IN' || rawScope === 'CHECK_OUT' ? rawScope : 'BOTH';
+
+  if (normScope === 'CHECK_IN' && hasCheckIn) {
+    return {
+      allowed: false,
+      error: `Absen Masuk pada tanggal ${cleanDate} sudah tercatat (${checkInVal}). Data absen masuk tidak dapat diubah atau diajukan koreksi mandiri.`
+    };
+  }
+
+  if (normScope === 'CHECK_OUT' && hasCheckOut) {
+    return {
+      allowed: false,
+      error: `Absen Pulang pada tanggal ${cleanDate} sudah tercatat (${checkOutVal}). Data absen pulang tidak dapat diubah atau diajukan koreksi mandiri.`
+    };
+  }
+
+  if (normScope === 'BOTH' && (hasCheckIn || hasCheckOut)) {
+    const existingLabel = hasCheckIn && hasCheckOut
+      ? `Masuk (${checkInVal}) & Pulang (${checkOutVal})`
+      : hasCheckIn
+      ? `Masuk (${checkInVal})`
+      : `Pulang (${checkOutVal})`;
+    return {
+      allowed: false,
+      error: `Absen ${existingLabel} pada tanggal ${cleanDate} sudah tercatat. Data absen yang sudah ada tidak dapat diubah; ajukan koreksi hanya pada jam yang masih kosong.`
+    };
+  }
+
+  return { allowed: true };
+}
+
 export function saveApproval(item) {
   const db = getDatabase();
+
+  // Authoritative slot-immutability gate for self-service attendance corrections
+  // (system-generated attendance reviews carry item.attendanceRecordId and are preserved)
+  if (item && item.type === 'ATTENDANCE_CORRECTION' && !item.attendanceRecordId) {
+    const slotCheck = validateAttendanceCorrectionSlot(db, item.employeeId, item.startDate, item.correctionScope);
+    if (!slotCheck.allowed) {
+      return { success: false, conflict: true, error: slotCheck.error };
+    }
+  }
 
   // Attendance-based approvals (geofence, late, early checkout, tanpa absen)
   // NEVER treat selfie photo as document attachment

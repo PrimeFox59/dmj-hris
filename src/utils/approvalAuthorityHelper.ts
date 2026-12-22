@@ -1,4 +1,4 @@
-import { ApprovalItem, Employee, Project } from '../types';
+import { ApprovalItem, AttendanceRecord, Employee, Project } from '../types';
 
 export function isHrEmployee(emp?: Employee | null): boolean {
   if (!emp) return false;
@@ -341,6 +341,92 @@ export function hasDocumentAttachment(item?: ApprovalItem | null): boolean {
     Boolean(item.hasDoctorNote) ||
     Boolean(item.attachmentName)
   );
+}
+
+export type CorrectionScope = 'CHECK_IN' | 'CHECK_OUT' | 'BOTH';
+
+export interface AttendanceCorrectionAvailability {
+  hasCheckIn: boolean;
+  hasCheckOut: boolean;
+  canCorrectCheckIn: boolean;
+  canCorrectCheckOut: boolean;
+  canCorrectBoth: boolean;
+  hasAnyAvailableScope: boolean;
+  canSubmitScope: (scope: CorrectionScope) => boolean;
+  getLockReason: (scope: CorrectionScope) => string | null;
+}
+
+/**
+ * Menentukan slot koreksi absensi mandiri yang masih boleh diajukan.
+ * Jika checkInTime atau checkOutTime sudah tercatat, slot tersebut terkunci permanen.
+ */
+export function getAttendanceCorrectionAvailability(
+  record?: AttendanceRecord | null
+): AttendanceCorrectionAvailability {
+  const checkInStr = record?.checkInTime ? String(record.checkInTime).trim() : '';
+  const checkOutStr = record?.checkOutTime ? String(record.checkOutTime).trim() : '';
+  const hasCheckIn = Boolean(checkInStr);
+  const hasCheckOut = Boolean(checkOutStr);
+  const canCorrectCheckIn = !hasCheckIn;
+  const canCorrectCheckOut = !hasCheckOut;
+  const canCorrectBoth = !hasCheckIn && !hasCheckOut;
+  const hasAnyAvailableScope = canCorrectCheckIn || canCorrectCheckOut;
+
+  const canSubmitScope = (scope: CorrectionScope): boolean => {
+    if (scope === 'CHECK_IN') return canCorrectCheckIn;
+    if (scope === 'CHECK_OUT') return canCorrectCheckOut;
+    return canCorrectBoth;
+  };
+
+  const getLockReason = (scope: CorrectionScope): string | null => {
+    if (scope === 'CHECK_IN' && hasCheckIn) {
+      return `Absen Masuk sudah tercatat (${checkInStr}). Data absen masuk tidak dapat diubah atau diajukan koreksi mandiri.`;
+    }
+    if (scope === 'CHECK_OUT' && hasCheckOut) {
+      return `Absen Pulang sudah tercatat (${checkOutStr}). Data absen pulang tidak dapat diubah atau diajukan koreksi mandiri.`;
+    }
+    if (scope === 'BOTH' && (hasCheckIn || hasCheckOut)) {
+      if (hasCheckIn && hasCheckOut) {
+        return `Absen Masuk (${checkInStr}) & Pulang (${checkOutStr}) pada tanggal ini sudah tercatat lengkap dan tidak dapat diubah.`;
+      }
+      if (hasCheckIn) {
+        return `Absen Masuk sudah tercatat (${checkInStr}). Data absen masuk terkunci; ajukan koreksi Absen Pulang saja.`;
+      }
+      return `Absen Pulang sudah tercatat (${checkOutStr}). Data absen pulang terkunci; ajukan koreksi Absen Masuk saja.`;
+    }
+    return null;
+  };
+
+  return {
+    hasCheckIn,
+    hasCheckOut,
+    canCorrectCheckIn,
+    canCorrectCheckOut,
+    canCorrectBoth,
+    hasAnyAvailableScope,
+    canSubmitScope,
+    getLockReason
+  };
+}
+
+/**
+ * Menentukan scope efektif tanpa useEffect: jika scope pilihan terkunci,
+ * otomatis alihkan ke slot yang masih terbuka (CHECK_IN -> CHECK_OUT).
+ */
+export function resolveEffectiveCorrectionScope(
+  availability: AttendanceCorrectionAvailability,
+  currentScope: CorrectionScope
+): CorrectionScope {
+  if (availability.canSubmitScope(currentScope)) return currentScope;
+  if (availability.canCorrectCheckIn) return 'CHECK_IN';
+  if (availability.canCorrectCheckOut) return 'CHECK_OUT';
+  return currentScope;
+}
+
+export function getDefaultCorrectionPreset(scope: CorrectionScope): string {
+  if (scope === 'CHECK_OUT') return 'Lupa Check-Out Saat Selesai Jam Kerja / Pulang';
+  if (scope === 'CHECK_IN') return 'Lupa Check-In Saat Tiba di Lokasi Proyek';
+  return 'Lupa Check-In & Check-Out Seharian';
 }
 
 

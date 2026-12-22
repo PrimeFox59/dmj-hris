@@ -35,6 +35,7 @@ import {
   Eye,
   LogIn,
   LogOut,
+  Lock,
   Syringe,
   Wallet
 } from 'lucide-react';
@@ -44,7 +45,10 @@ import {
   isItemWithinUserAuthority, 
   isFinanceEmployee, 
   UserAuthorityContext,
-  hasDocumentAttachment
+  hasDocumentAttachment,
+  getAttendanceCorrectionAvailability,
+  resolveEffectiveCorrectionScope,
+  getDefaultCorrectionPreset
 } from '../utils/approvalAuthorityHelper';
 import { 
   getNotificationPermission, 
@@ -354,6 +358,13 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
     return attendances.find(a => a.employeeId === currentUser.id && a.date === correctionDate) || null;
   }, [attendances, correctionDate, currentUser?.id]);
 
+  const correctionAvailability = getAttendanceCorrectionAvailability(existingRecordForDate);
+  const effectiveCorrectionScope = resolveEffectiveCorrectionScope(correctionAvailability, correctionScope);
+
+  const effectiveCorrectionPreset = effectiveCorrectionScope !== correctionScope
+    ? getDefaultCorrectionPreset(effectiveCorrectionScope)
+    : correctionReasonPreset;
+
   const getCorrectionTitle = (
     scope: 'CHECK_IN' | 'CHECK_OUT' | 'BOTH',
     date: string,
@@ -492,9 +503,10 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
       : newRequestType === 'ATTENDANCE_CORRECTION'
       ? (
           !correctionDate ||
+          !correctionAvailability.canSubmitScope(effectiveCorrectionScope) ||
           !newDescription.trim() ||
-          (correctionScope !== 'CHECK_OUT' && !targetCheckInTime) ||
-          (correctionScope !== 'CHECK_IN' && !targetCheckOutTime)
+          (effectiveCorrectionScope !== 'CHECK_OUT' && !targetCheckInTime) ||
+          (effectiveCorrectionScope !== 'CHECK_IN' && !targetCheckOutTime)
         )
       : (
           selectedLeaveDates.length === 0 ||
@@ -670,13 +682,17 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
     }
 
     if (newRequestType === 'ATTENDANCE_CORRECTION') {
+      if (!correctionAvailability.canSubmitScope(effectiveCorrectionScope)) {
+        alert(correctionAvailability.getLockReason(effectiveCorrectionScope) || 'Data absensi pada tanggal ini sudah tercatat dan tidak dapat diajukan koreksi mandiri.');
+        return;
+      }
       const targetProj = currentUserProject;
       const pmEmp = currentUserProjectManager;
       const approverRole: 'PM' | 'HR' = (targetProj && pmEmp) ? 'PM' : 'HR';
 
-      const scopeLabel = correctionScope === 'CHECK_IN'
+      const scopeLabel = effectiveCorrectionScope === 'CHECK_IN'
         ? 'Absen Masuk Saja'
-        : correctionScope === 'CHECK_OUT'
+        : effectiveCorrectionScope === 'CHECK_OUT'
         ? 'Absen Pulang Saja'
         : 'Absen Masuk & Pulang';
 
@@ -684,18 +700,18 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
       const newItem: ApprovalItem = {
         id: `APP-CORR-${Date.now()}`,
         type: 'ATTENDANCE_CORRECTION',
-        correctionScope,
+        correctionScope: effectiveCorrectionScope,
         employeeId: currentUser.id,
         employeeName: currentUser.name,
         employeeNik: currentUser.nik,
         department: currentUser.department,
-        title: getCorrectionTitle(correctionScope, correctionDate, targetAttendanceStatus),
-        description: `[Opsi: ${scopeLabel}] [Alasan: ${correctionReasonPreset}] ${newDescription}`,
+        title: getCorrectionTitle(effectiveCorrectionScope, correctionDate, targetAttendanceStatus),
+        description: `[Opsi: ${scopeLabel}] [Alasan: ${effectiveCorrectionPreset}] ${newDescription}`,
         startDate: correctionDate,
         endDate: correctionDate,
         daysCount: 1,
-        targetCheckInTime: correctionScope !== 'CHECK_OUT' ? normalizeTimeSec(targetCheckInTime) : undefined,
-        targetCheckOutTime: correctionScope !== 'CHECK_IN' ? (normalizeTimeSec(targetCheckOutTime) || undefined) : undefined,
+        targetCheckInTime: effectiveCorrectionScope !== 'CHECK_OUT' ? normalizeTimeSec(targetCheckInTime) : undefined,
+        targetCheckOutTime: effectiveCorrectionScope !== 'CHECK_IN' ? (normalizeTimeSec(targetCheckOutTime) || undefined) : undefined,
         targetStatus: targetAttendanceStatus,
         projectId: targetProj?.id,
         projectCode: targetProj?.code,
@@ -2341,67 +2357,79 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
                     <div className="grid grid-cols-3 gap-2">
                       <button
                         type="button"
+                        disabled={!correctionAvailability.canCorrectCheckIn}
                         onClick={() => {
+                          if (!correctionAvailability.canCorrectCheckIn) return;
                           setCorrectionScope('CHECK_IN');
                           setCorrectionReasonPreset('Lupa Check-In Saat Tiba di Lokasi Proyek');
                           setNewTitle(getCorrectionTitle('CHECK_IN', correctionDate, targetAttendanceStatus));
                         }}
-                        className={`px-2.5 py-2 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
-                          correctionScope === 'CHECK_IN'
-                            ? 'bg-[#FF6B00] text-white border-orange-700 shadow-sm ring-2 ring-orange-500/30'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-orange-50/70'
+                        className={`px-2.5 py-2 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-0.5 transition-all ${
+                          !correctionAvailability.canCorrectCheckIn
+                            ? 'bg-slate-100 text-slate-400 border-slate-200 opacity-60 cursor-not-allowed'
+                            : effectiveCorrectionScope === 'CHECK_IN'
+                            ? 'bg-[#FF6B00] text-white border-orange-700 shadow-sm ring-2 ring-orange-500/30 cursor-pointer'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-orange-50/70 cursor-pointer'
                         }`}
                       >
                         <div className="flex items-center gap-1.5">
                           <LogIn className="w-3.5 h-3.5" />
                           <span>Absen Masuk</span>
                         </div>
-                        <span className={`text-[9px] font-normal ${correctionScope === 'CHECK_IN' ? 'text-orange-100' : 'text-slate-500'}`}>
-                          (Check-In Saja)
+                        <span className={`text-[9px] font-normal ${!correctionAvailability.canCorrectCheckIn ? 'text-rose-500 font-semibold' : effectiveCorrectionScope === 'CHECK_IN' ? 'text-orange-100' : 'text-slate-500'}`}>
+                          {!correctionAvailability.canCorrectCheckIn ? '🔒 Sudah Tercatat' : '(Check-In Saja)'}
                         </span>
                       </button>
 
                       <button
                         type="button"
+                        disabled={!correctionAvailability.canCorrectCheckOut}
                         onClick={() => {
+                          if (!correctionAvailability.canCorrectCheckOut) return;
                           setCorrectionScope('CHECK_OUT');
                           setCorrectionReasonPreset('Lupa Check-Out Saat Selesai Jam Kerja / Pulang');
                           setNewTitle(getCorrectionTitle('CHECK_OUT', correctionDate, targetAttendanceStatus));
                         }}
-                        className={`px-2.5 py-2 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
-                          correctionScope === 'CHECK_OUT'
-                            ? 'bg-[#FF6B00] text-white border-orange-700 shadow-sm ring-2 ring-orange-500/30'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-orange-50/70'
+                        className={`px-2.5 py-2 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-0.5 transition-all ${
+                          !correctionAvailability.canCorrectCheckOut
+                            ? 'bg-slate-100 text-slate-400 border-slate-200 opacity-60 cursor-not-allowed'
+                            : effectiveCorrectionScope === 'CHECK_OUT'
+                            ? 'bg-[#FF6B00] text-white border-orange-700 shadow-sm ring-2 ring-orange-500/30 cursor-pointer'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-orange-50/70 cursor-pointer'
                         }`}
                       >
                         <div className="flex items-center gap-1.5">
                           <LogOut className="w-3.5 h-3.5" />
                           <span>Absen Pulang</span>
                         </div>
-                        <span className={`text-[9px] font-normal ${correctionScope === 'CHECK_OUT' ? 'text-orange-100' : 'text-slate-500'}`}>
-                          (Check-Out Saja)
+                        <span className={`text-[9px] font-normal ${!correctionAvailability.canCorrectCheckOut ? 'text-rose-500 font-semibold' : effectiveCorrectionScope === 'CHECK_OUT' ? 'text-orange-100' : 'text-slate-500'}`}>
+                          {!correctionAvailability.canCorrectCheckOut ? '🔒 Sudah Tercatat' : '(Check-Out Saja)'}
                         </span>
                       </button>
 
                       <button
                         type="button"
+                        disabled={!correctionAvailability.canCorrectBoth}
                         onClick={() => {
+                          if (!correctionAvailability.canCorrectBoth) return;
                           setCorrectionScope('BOTH');
                           setCorrectionReasonPreset('Lupa Check-In & Check-Out Seharian');
                           setNewTitle(getCorrectionTitle('BOTH', correctionDate, targetAttendanceStatus));
                         }}
-                        className={`px-2.5 py-2 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
-                          correctionScope === 'BOTH'
-                            ? 'bg-[#FF6B00] text-white border-orange-700 shadow-sm ring-2 ring-orange-500/30'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-orange-50/70'
+                        className={`px-2.5 py-2 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-0.5 transition-all ${
+                          !correctionAvailability.canCorrectBoth
+                            ? 'bg-slate-100 text-slate-400 border-slate-200 opacity-60 cursor-not-allowed'
+                            : effectiveCorrectionScope === 'BOTH'
+                            ? 'bg-[#FF6B00] text-white border-orange-700 shadow-sm ring-2 ring-orange-500/30 cursor-pointer'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-orange-50/70 cursor-pointer'
                         }`}
                       >
                         <div className="flex items-center gap-1.5">
                           <Clock className="w-3.5 h-3.5" />
                           <span>Keduanya</span>
                         </div>
-                        <span className={`text-[9px] font-normal ${correctionScope === 'BOTH' ? 'text-orange-100' : 'text-slate-500'}`}>
-                          (Masuk & Pulang)
+                        <span className={`text-[9px] font-normal ${!correctionAvailability.canCorrectBoth ? 'text-rose-500 font-semibold' : effectiveCorrectionScope === 'BOTH' ? 'text-orange-100' : 'text-slate-500'}`}>
+                          {!correctionAvailability.canCorrectBoth ? '🔒 Terkunci' : '(Masuk & Pulang)'}
                         </span>
                       </button>
                     </div>
@@ -2409,14 +2437,33 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
 
                   {/* Deteksi Rekam Presensi Aktual pada Tanggal Ini */}
                   {existingRecordForDate && (
-                    <div className="p-2.5 rounded-xl bg-orange-100/70 border border-orange-300 text-orange-950 text-[11px] flex items-center justify-between shadow-2xs">
-                      <div className="flex items-center gap-1.5 font-medium">
-                        <Info className="w-3.5 h-3.5 text-orange-700 shrink-0" />
-                        <span>Data Aktual: <b>{existingRecordForDate.status}</b> ({existingRecordForDate.mode})</span>
+                    <div className="space-y-2">
+                      <div className="p-2.5 rounded-xl bg-orange-100/70 border border-orange-300 text-orange-950 text-[11px] flex items-center justify-between shadow-2xs">
+                        <div className="flex items-center gap-1.5 font-medium">
+                          <Info className="w-3.5 h-3.5 text-orange-700 shrink-0" />
+                          <span>Data Aktual: <b>{existingRecordForDate.status}</b> ({existingRecordForDate.mode})</span>
+                        </div>
+                        <div className="font-mono-code text-[10.5px] font-bold text-orange-950">
+                          Masuk: <span className="underline">{existingRecordForDate.checkInTime || '(Kosong)'}</span> • Pulang: <span className="underline">{existingRecordForDate.checkOutTime || '(Kosong)'}</span>
+                        </div>
                       </div>
-                      <div className="font-mono-code text-[10.5px] font-bold text-orange-950">
-                        Masuk: <span className="underline">{existingRecordForDate.checkInTime || '(Kosong)'}</span> • Pulang: <span className="underline">{existingRecordForDate.checkOutTime || '(Kosong)'}</span>
-                      </div>
+
+                      {(correctionAvailability.hasCheckIn || correctionAvailability.hasCheckOut) && (
+                        <div className={`p-2.5 rounded-xl border text-[11px] flex items-start gap-2 ${
+                          correctionAvailability.hasCheckIn && correctionAvailability.hasCheckOut
+                            ? 'bg-rose-50 border-rose-200 text-rose-800'
+                            : 'bg-amber-50 border-amber-200 text-amber-900'
+                        }`}>
+                          <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span className="font-medium leading-relaxed">
+                            {correctionAvailability.hasCheckIn && correctionAvailability.hasCheckOut
+                              ? 'Absen Masuk & Pulang pada tanggal ini sudah tercatat lengkap dan tidak dapat diubah.'
+                              : correctionAvailability.hasCheckIn
+                              ? `Absen Masuk sudah tercatat (${existingRecordForDate.checkInTime}) dan terkunci permanen. Koreksi mandiri hanya dapat diajukan untuk Absen Pulang.`
+                              : `Absen Pulang sudah tercatat (${existingRecordForDate.checkOutTime}) dan terkunci permanen. Koreksi mandiri hanya dapat diajukan untuk Absen Masuk.`}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -2427,8 +2474,17 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
                         type="date"
                         value={correctionDate}
                         onChange={e => {
-                          setCorrectionDate(e.target.value);
-                          setNewTitle(getCorrectionTitle(correctionScope, e.target.value, targetAttendanceStatus));
+                          const nextDate = e.target.value;
+                          setCorrectionDate(nextDate);
+                          const nextRec = attendances?.find(a => a.employeeId === currentUser?.id && a.date === nextDate) || null;
+                          const nextScope = resolveEffectiveCorrectionScope(getAttendanceCorrectionAvailability(nextRec), correctionScope);
+                          if (nextScope !== correctionScope) {
+                            setCorrectionScope(nextScope);
+                            setCorrectionReasonPreset(getDefaultCorrectionPreset(nextScope));
+                            if (nextScope === 'CHECK_OUT') setTargetCheckInTime('');
+                            if (nextScope === 'CHECK_IN') setTargetCheckOutTime('');
+                          }
+                          setNewTitle(getCorrectionTitle(nextScope, nextDate, targetAttendanceStatus));
                         }}
                         className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 font-mono-code font-bold"
                         required
@@ -2441,7 +2497,7 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
                         onChange={e => {
                           const newStat = e.target.value as any;
                           setTargetAttendanceStatus(newStat);
-                          setNewTitle(getCorrectionTitle(correctionScope, correctionDate, newStat));
+                          setNewTitle(getCorrectionTitle(effectiveCorrectionScope, correctionDate, newStat));
                         }}
                         className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 font-bold"
                       >
@@ -2456,13 +2512,13 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
                     <div>
                       <div className="flex items-center justify-between">
                         <label className="text-[10px] font-bold text-slate-600 uppercase">Jam Masuk Target (WIB)</label>
-                        {correctionScope === 'CHECK_OUT' ? (
+                        {effectiveCorrectionScope === 'CHECK_OUT' ? (
                           <span className="text-[9px] text-slate-400 font-semibold">(Tetap Aktual)</span>
                         ) : (
                           <span className="text-[9px] text-orange-600 font-bold">* Wajib</span>
                         )}
                       </div>
-                      {correctionScope === 'CHECK_OUT' ? (
+                      {effectiveCorrectionScope === 'CHECK_OUT' ? (
                         <div className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100/90 border border-slate-200 font-mono-code text-slate-500 flex items-center justify-between">
                           <span>{existingRecordForDate?.checkInTime || '(Kosong)'}</span>
                           <span className="text-[9.5px] text-slate-400 italic">Tidak dikoreksi</span>
@@ -2480,13 +2536,13 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
                     <div>
                       <div className="flex items-center justify-between">
                         <label className="text-[10px] font-bold text-slate-600 uppercase">Jam Pulang Target</label>
-                        {correctionScope === 'CHECK_IN' ? (
+                        {effectiveCorrectionScope === 'CHECK_IN' ? (
                           <span className="text-[9px] text-slate-400 font-semibold">(Tetap Aktual)</span>
                         ) : (
                           <span className="text-[9px] text-orange-600 font-bold">* Wajib</span>
                         )}
                       </div>
-                      {correctionScope === 'CHECK_IN' ? (
+                      {effectiveCorrectionScope === 'CHECK_IN' ? (
                         <div className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100/90 border border-slate-200 font-mono-code text-slate-500 flex items-center justify-between">
                           <span>{existingRecordForDate?.checkOutTime || '(Kosong)'}</span>
                           <span className="text-[9.5px] text-slate-400 italic">Tidak dikoreksi</span>
@@ -2506,11 +2562,11 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
                   <div>
                     <label className="text-[10px] font-bold text-slate-600 uppercase block mb-1">Kategori Alasan Koreksi</label>
                     <select
-                      value={correctionReasonPreset}
+                      value={effectiveCorrectionPreset}
                       onChange={e => setCorrectionReasonPreset(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 font-semibold text-xs"
                     >
-                      {correctionScope === 'CHECK_IN' ? (
+                      {effectiveCorrectionScope === 'CHECK_IN' ? (
                         <>
                           <option value="Lupa Check-In Saat Tiba di Lokasi Proyek">Lupa Check-In Saat Tiba di Lokasi Proyek</option>
                           <option value="Terkendala Sinyal / Jaringan di Site Proyek">Terkendala Sinyal / Jaringan di Site Proyek</option>
@@ -2520,7 +2576,7 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
                           <option value="Check-In Terlewat karena Tugas Lapangan Mendesak">Check-In Terlewat karena Tugas Lapangan Mendesak</option>
                           <option value="Lainnya">Lainnya (Tuliskan di Keterangan)</option>
                         </>
-                      ) : correctionScope === 'CHECK_OUT' ? (
+                      ) : effectiveCorrectionScope === 'CHECK_OUT' ? (
                         <>
                           <option value="Lupa Check-Out Saat Selesai Jam Kerja / Pulang">Lupa Check-Out Saat Selesai Jam Kerja / Pulang</option>
                           <option value="Perangkat HP Baterai Habis / Mati Saat Jam Pulang">Perangkat HP Baterai Habis / Mati Saat Jam Pulang</option>
@@ -2658,9 +2714,11 @@ export const NotificationApprovalModal: React.FC<NotificationApprovalModalProps>
                     {newRequestType === 'ATTENDANCE_CORRECTION'
                       ? (!correctionDate
                           ? 'Pilih Tanggal Presensi'
-                          : (correctionScope !== 'CHECK_OUT' && !targetCheckInTime)
+                          : !correctionAvailability.canSubmitScope(effectiveCorrectionScope)
+                          ? 'Data Absen Sudah Tercatat (Terkunci)'
+                          : (effectiveCorrectionScope !== 'CHECK_OUT' && !targetCheckInTime)
                           ? 'Tentukan Jam Masuk'
-                          : (correctionScope !== 'CHECK_IN' && !targetCheckOutTime)
+                          : (effectiveCorrectionScope !== 'CHECK_IN' && !targetCheckOutTime)
                           ? 'Tentukan Jam Pulang'
                           : !newDescription.trim()
                           ? 'Isi Alasan Koreksi'

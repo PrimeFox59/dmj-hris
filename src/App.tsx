@@ -1537,12 +1537,18 @@ export function App() {
               if (existingIdx >= 0) {
                 const nextList = [...attList];
                 const existing = nextList[existingIdx];
-                const finalCheckIn = scope === 'CHECK_OUT'
-                  ? (existing.checkInTime || undefined)
-                  : (item.targetCheckInTime || existing.checkInTime || undefined);
-                const finalCheckOut = scope === 'CHECK_IN'
+                const hasExistingCheckIn = Boolean(existing.checkInTime && String(existing.checkInTime).trim() !== '');
+                const hasExistingCheckOut = Boolean(existing.checkOutTime && String(existing.checkOutTime).trim() !== '');
+                const finalCheckIn = hasExistingCheckIn
+                  ? existing.checkInTime
+                  : scope === 'CHECK_OUT'
+                    ? (existing.checkInTime || undefined)
+                    : (item.targetCheckInTime || existing.checkInTime || undefined);
+                const finalCheckOut = hasExistingCheckOut
                   ? existing.checkOutTime
-                  : (item.targetCheckOutTime || existing.checkOutTime);
+                  : scope === 'CHECK_IN'
+                    ? existing.checkOutTime
+                    : (item.targetCheckOutTime || existing.checkOutTime);
                 const resolvedStatus: AttendanceStatus = (!finalCheckIn && targetStatus === 'ON_TIME') ? 'ALPA' : targetStatus;
                 const resolvedLateMinutes = resolveCorrectionLateMinutes(finalCheckIn, resolvedStatus);
 
@@ -1727,7 +1733,8 @@ export function App() {
     setApprovals(prev => [item, ...prev]);
     api.submitApproval(item).catch(err => {
       console.error('Failed to submit approval to SQLite', err);
-      showLiveToast('Gagal mengirimkan pengajuan ke server: ' + (err.message || err), 'warn');
+      setApprovals(prev => prev.filter(a => a.id !== item.id));
+      showLiveToast(err?.message || 'Gagal mengirimkan pengajuan ke server.', 'warn');
     });
   };
 

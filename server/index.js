@@ -2120,6 +2120,11 @@ const server = http.createServer(async (req, res) => {
           return sendJson(401, { success: false, error: 'Unauthorized: Sesi tidak valid atau telah berakhir. Silakan login kembali.' });
         }
         const body = await readBody();
+        if (!body || typeof body !== 'object') {
+          return sendJson(400, { success: false, error: 'Payload pengajuan tidak valid.' });
+        }
+        // System-generated attendance reviews are written internally by saveAttendance(); never trust client-supplied attendanceRecordId
+        delete body.attendanceRecordId;
         const isPrivileged = isPrivilegedRole(user, ['admin', 'superuser', 'hr', 'finance']);
         const isPmForTarget = isProjectManagerForEmployee(user, body?.employeeId);
         if (!isPrivileged && !isPmForTarget) {
@@ -2128,7 +2133,22 @@ const server = http.createServer(async (req, res) => {
           }
           body.status = 'PENDING';
         }
+        const resolvedEmp = body.employeeId ? getEmployeeByIdentifier(body.employeeId) : null;
+        if (resolvedEmp?.id) {
+          body.employeeId = resolvedEmp.id;
+        } else if (body.type === 'ATTENDANCE_CORRECTION') {
+          return sendJson(400, {
+            success: false,
+            error: 'Identitas karyawan untuk koreksi absensi tidak valid atau tidak ditemukan.'
+          });
+        }
         const result = saveApproval(body);
+        if (result && (result.conflict || result.success === false)) {
+          return sendJson(409, {
+            success: false,
+            error: result.error || 'Pengajuan koreksi absensi ditolak karena data absen sudah tercatat.'
+          });
+        }
         const savedItem = result.item || body;
         broadcastRealtimeEvent('APPROVAL_SUBMITTED', savedItem);
         triggerApprovalSubmitWaNotification(savedItem).catch(err => console.error('[WA Trigger Approval Submit Error]', err));
