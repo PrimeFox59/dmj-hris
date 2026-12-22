@@ -931,69 +931,58 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
     return openPreviousSession.date === yesterdayDateStr || Boolean(userSchedule.isFlexible);
   }, [todayCycleRecord, openPreviousSession, todayDateStr, yesterdayDateStr, userSchedule.isFlexible]);
 
+  const evaluateScheduleTiming = useCallback((action: 'CHECK_IN' | 'CHECK_OUT') => {
+    if (userSchedule.isFlexible) {
+      return { late: false, lateMins: 0, earlyOut: false, earlyOutMins: 0 };
+    }
+    const wib = rtcService.getWibTimeParts();
+    if (action === 'CHECK_OUT') {
+      if (isCrossDayOpenSession) {
+        return { late: false, lateMins: 0, earlyOut: false, earlyOutMins: 0 };
+      }
+      const [schedH, schedM] = (userSchedule.checkOutTime || '17:00').split(':').map(Number);
+      const schedMins = (schedH || 0) * 60 + (schedM || 0);
+      const earlyOut = wib.totalMinutes < schedMins;
+      return {
+        late: false,
+        lateMins: 0,
+        earlyOut,
+        earlyOutMins: earlyOut ? Math.max(1, schedMins - wib.totalMinutes) : 0
+      };
+    }
+    const [cutoffH, cutoffM] = (userSchedule.cutoffTime || '08:00').split(':').map(Number);
+    const cutMins = (cutoffH || 0) * 60 + (cutoffM || 0);
+    const late = wib.totalMinutes > cutMins;
+    return {
+      late,
+      lateMins: late ? wib.totalMinutes - cutMins : 0,
+      earlyOut: false,
+      earlyOutMins: 0
+    };
+  }, [userSchedule.isFlexible, userSchedule.checkOutTime, userSchedule.cutoffTime, isCrossDayOpenSession]);
+
   // Cutoff & Pulang Lebih Awal calculation
   useEffect(() => {
     const checkScheduleStatus = () => {
-      // Pada mode fleksibel proyek, karyawan tidak pernah terlambat atau pulang awal
-      if (userSchedule.isFlexible) {
-        setIsLate(false);
-        setLateMinutes(0);
-        setIsEarlyCheckOut(false);
-        setEarlyCheckOutMinutes(0);
-        return;
-      }
-
-      const now = rtcService.getServerNow();
-
-      if (attendanceAction === 'CHECK_OUT') {
-        setIsLate(false);
-        setLateMinutes(0);
-
-        if (isCrossDayOpenSession) {
-          setIsEarlyCheckOut(false);
-          setEarlyCheckOutMinutes(0);
-          return;
-        }
-
-        // Deteksi Pulang Lebih Awal: Jika check-out sebelum jadwal selesai kerja proyek / kantor
-        const [schedH, schedM] = (userSchedule.checkOutTime || '17:00').split(':').map(Number);
-        const schedDate = new Date(now);
-        schedDate.setHours(schedH, schedM, 0, 0);
-
-        if (now < schedDate) {
-          const diffMs = schedDate.getTime() - now.getTime();
-          const diffMins = Math.max(1, Math.ceil(diffMs / 60000));
-          setIsEarlyCheckOut(true);
-          setEarlyCheckOutMinutes(diffMins);
-        } else {
-          setIsEarlyCheckOut(false);
-          setEarlyCheckOutMinutes(0);
-        }
-        return;
-      }
-
-      // Absen Masuk (CHECK_IN): Clear status pulang lebih awal dan evaluasi keterlambatan
-      setIsEarlyCheckOut(false);
-      setEarlyCheckOutMinutes(0);
-
-      const [cutoffH, cutoffM] = userSchedule.cutoffTime.split(':').map(Number);
-      const cutoffDate = new Date(now);
-      cutoffDate.setHours(cutoffH, cutoffM, 0, 0);
-
-      if (now > cutoffDate) {
-        const diffMs = now.getTime() - cutoffDate.getTime();
-        const diffMins = Math.floor(diffMs / 60000);
-        setIsLate(true);
-        setLateMinutes(diffMins);
-      } else {
-        setIsLate(false);
-        setLateMinutes(0);
-      }
+      const { late, lateMins, earlyOut, earlyOutMins } = evaluateScheduleTiming(attendanceAction);
+      setIsLate(late);
+      setLateMinutes(lateMins);
+      setIsEarlyCheckOut(earlyOut);
+      setEarlyCheckOutMinutes(earlyOutMins);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') checkScheduleStatus();
     };
     checkScheduleStatus();
     const timer = setInterval(checkScheduleStatus, 30000);
-    return () => clearInterval(timer);
-  }, [userSchedule.cutoffTime, userSchedule.checkOutTime, userSchedule.isFlexible, attendanceAction, isCrossDayOpenSession]);
+    window.addEventListener('prime_hris_time_synced', checkScheduleStatus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('prime_hris_time_synced', checkScheduleStatus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [evaluateScheduleTiming, attendanceAction]);
 
   const pendingOfflineInItem = useMemo(
     () => pendingOfflineItems.find(i => i.record.attendanceType === 'CHECK_IN' && i.record.date === todayDateStr),
@@ -1013,61 +1002,13 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
     if (action === 'CHECK_IN' && hasCheckedInCycle) return;
     if (action === 'CHECK_OUT' && hasCheckedOutCycle) return;
     setAttendanceAction(action);
-    if (userSchedule.isFlexible) {
-      setIsLate(false);
-      setLateMinutes(0);
-      setLateReason('');
-      setIsEarlyCheckOut(false);
-      setEarlyCheckOutMinutes(0);
-      setEarlyCheckOutReason('');
-      return;
-    }
-
-    const now = rtcService.getServerNow();
-
-    if (action === 'CHECK_OUT') {
-      setIsLate(false);
-      setLateMinutes(0);
-      setLateReason('');
-
-      if (isCrossDayOpenSession) {
-        setIsEarlyCheckOut(false);
-        setEarlyCheckOutMinutes(0);
-        setEarlyCheckOutReason('');
-        return;
-      }
-
-      // Evaluasi langsung status pulang lebih awal
-      const [schedH, schedM] = (userSchedule.checkOutTime || '17:00').split(':').map(Number);
-      const schedDate = new Date(now);
-      schedDate.setHours(schedH, schedM, 0, 0);
-
-      if (now < schedDate) {
-        const diffMs = schedDate.getTime() - now.getTime();
-        const diffMins = Math.max(1, Math.ceil(diffMs / 60000));
-        setIsEarlyCheckOut(true);
-        setEarlyCheckOutMinutes(diffMins);
-      } else {
-        setIsEarlyCheckOut(false);
-        setEarlyCheckOutMinutes(0);
-      }
-    } else {
-      setIsEarlyCheckOut(false);
-      setEarlyCheckOutMinutes(0);
-      setEarlyCheckOutReason('');
-
-      const [cutoffH, cutoffM] = userSchedule.cutoffTime.split(':').map(Number);
-      const cutoffDate = new Date(now);
-      cutoffDate.setHours(cutoffH, cutoffM, 0, 0);
-      if (now > cutoffDate) {
-        const diffMs = now.getTime() - cutoffDate.getTime();
-        setIsLate(true);
-        setLateMinutes(Math.floor(diffMs / 60000));
-      } else {
-        setIsLate(false);
-        setLateMinutes(0);
-      }
-    }
+    const { late, lateMins, earlyOut, earlyOutMins } = evaluateScheduleTiming(action);
+    setIsLate(late);
+    setLateMinutes(lateMins);
+    setIsEarlyCheckOut(earlyOut);
+    setEarlyCheckOutMinutes(earlyOutMins);
+    if (!late) setLateReason('');
+    if (!earlyOut) setEarlyCheckOutReason('');
   };
 
   // Handler 2 Tombol Presensi Eksklusif: Absen Masuk & Absen Pulang
@@ -2684,11 +2625,11 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
                 )}
 
                 {/* Live GPS Coordinates Status Banner */}
-                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/90 flex items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/90 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 text-xs">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     <MapPin className={`w-5 h-5 shrink-0 ${!isGpsLocked ? 'text-blue-500 animate-pulse' : isWithinAnyAuthorizedGeofence ? 'text-emerald-600' : 'text-rose-500'}`} />
-                    <div className="truncate">
-                      <div className="flex items-center gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                         <span className="font-bold text-slate-800 text-xs">
                           {!isGpsLocked ? 'Mendeteksi Lokasi Presensi...' : activeLocationTitle}
                         </span>
@@ -2696,15 +2637,15 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
                           ({isGpsLocked && coords.lat ? `${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}` : 'Mencari sinyal...'})
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                      <div className="text-[11px] text-slate-500 break-words sm:truncate mt-0.5">
                         {!isGpsLocked
                           ? 'Sinkronisasi sensor GPS & jaringan...'
                           : (coords.address ? coords.address.replace(' (GPS HP Asli)', '').replace(' (Lokasi Jaringan PC)', '') : 'Koordinat lokasi terkunci')}
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold font-mono-code ${!isGpsLocked
+                  <div className="flex items-center justify-between sm:justify-end gap-1.5 w-full sm:w-auto sm:shrink-0">
+                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold font-mono-code leading-snug ${!isGpsLocked
                         ? 'bg-blue-100 text-blue-800 border border-blue-300 animate-pulse'
                         : isWithinAnyAuthorizedGeofence
                           ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
@@ -2720,7 +2661,7 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
                       type="button"
                       title="Refresh Lokasi Terkini"
                       onClick={() => fetchDeviceGps(true)}
-                      className="p-1 rounded-lg hover:bg-slate-200 text-slate-500 hover:text-slate-700 transition-colors"
+                      className="p-1 shrink-0 rounded-lg hover:bg-slate-200 text-slate-500 hover:text-slate-700 transition-colors"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${isGpsLoading ? 'animate-spin' : ''}`} />
                     </button>

@@ -37,6 +37,9 @@ export interface RealtimePacket {
 class RtcManager {
   private timeDriftMs: number = 0;
   private isSynced: boolean = false;
+  private syncSeq: number = 0;
+  private readonly MAX_VALID_RTT_MS = 10000;
+  private readonly SYNC_TIMEOUT_MS = 5000;
   private syncTimer: any = null;
   private ws: WebSocket | null = null;
   private eventSource: EventSource | null = null;
@@ -110,22 +113,42 @@ class RtcManager {
   // 1. AUTHORITATIVE SERVER RTC CLOCK (ANTI-TAMPER)
   // ========================================================
   public async syncServerTime(): Promise<number> {
+    const seq = ++this.syncSeq;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), this.SYNC_TIMEOUT_MS) : null;
     const clientSendTime = Date.now();
     try {
-      const res = await fetch('/api/server-time', { cache: 'no-store' });
+      const res = await fetch('/api/server-time', {
+        cache: 'no-store',
+        ...(controller ? { signal: controller.signal } : {})
+      });
       if (res.ok) {
-        const clientReceiveTime = Date.now();
-        const roundTripLatency = (clientReceiveTime - clientSendTime) / 2;
         const data = await res.json();
-        
+        const clientReceiveTime = Date.now();
+        if (seq !== this.syncSeq) return this.timeDriftMs;
+        if (!Number.isFinite(data?.serverTimeMs) || data.serverTimeMs <= 0) return this.timeDriftMs;
+
+        const rttMs = clientReceiveTime - clientSendTime;
+        if (rttMs < 0 || rttMs > this.MAX_VALID_RTT_MS) {
+          console.warn('[RTC] Ignoring stale server clock sync sample', { rttMs });
+          return this.timeDriftMs;
+        }
+
         // Exact NTP drift calculation
-        const authoritativeServerTime = data.serverTimeMs + roundTripLatency;
+        const authoritativeServerTime = data.serverTimeMs + rttMs / 2;
         this.timeDriftMs = authoritativeServerTime - clientReceiveTime;
         this.isSynced = true;
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('prime_hris_time_synced', {
+            detail: { timeDriftMs: this.timeDriftMs, rttMs }
+          }));
+        }
         return this.timeDriftMs;
       }
     } catch (e) {
       console.warn('[RTC] Server clock sync fallback', e);
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
     }
     return this.timeDriftMs;
   }
@@ -149,9 +172,26 @@ class RtcManager {
     return Math.round(this.timeDriftMs / 1000);
   }
 
+  public getWibTimeParts(date: Date = this.getServerNow()): { hours: number; minutes: number; seconds: number; totalMinutes: number } {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Jakarta',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    }).formatToParts(date);
+    const getPart = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find(p => p.type === type)?.value || 0);
+    const rawHours = getPart('hour');
+    const hours = rawHours === 24 ? 0 : rawHours;
+    const minutes = getPart('minute');
+    const seconds = getPart('second');
+    return { hours, minutes, seconds, totalMinutes: hours * 60 + minutes };
+  }
+
   public formatWibClock(): string {
     const now = this.getServerNow();
     return now.toLocaleTimeString('id-ID', {
+      timeZone: 'Asia/Jakarta',
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
