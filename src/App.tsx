@@ -399,8 +399,8 @@ export function App() {
           if (res.user.employee) {
             setCurrentUser(res.user.employee);
           }
-        } else if ((res as any).status === 401 || (!res.success && !(res as any).offline)) {
-          // Hanya hapus jika server menolak token secara eksplisit (misal akun dinonaktifkan)
+        } else if ((res as any).status === 401 || (res as any).status === 403) {
+          // Hanya hapus jika server menolak token secara eksplisit (401/403)
           api.setAuthToken(null);
           setAuthUser(null);
           try {

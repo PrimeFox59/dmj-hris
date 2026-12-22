@@ -107,7 +107,7 @@ export function isRetryableNetworkError(err: any): boolean {
   if (err?.name === 'AbortError' || err?.name === 'TypeError') {
     return true;
   }
-  if (status !== undefined && [0, 408, 429, 500, 502, 503, 504].includes(status)) {
+  if (status !== undefined && (status === 0 || status === 408 || status === 429 || (status >= 500 && status <= 599))) {
     return true;
   }
   const msg = String(err?.message || '').toLowerCase();

@@ -1,5 +1,5 @@
 // DMJ HRIS — High Performance Progressive Web App (PWA) Service Worker
-const SW_VERSION = '2026.12.21-v8';
+const SW_VERSION = '2026.12.22-v9';
 const CACHE_NAME = `prime-hris-core-${SW_VERSION}`;
 
 // Core assets to pre-cache on install for instant native boot
@@ -52,6 +52,29 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+function fetchWithTimeout(req, timeoutMs = 5000, initOverrides = {}) {
+  if (typeof AbortController === 'undefined') {
+    return fetch(req, initOverrides);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(req, { ...initOverrides, signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
+function offlineJsonResponse(status = 503) {
+  return new Response(
+    JSON.stringify({
+      offline: true,
+      status: 'offline',
+      error: 'Server sedang tidak dapat dijangkau (Mode Offline)'
+    }),
+    {
+      status,
+      headers: { 'Content-Type': 'application/json' }
+    }
+  );
+}
+
 // Fetch Event: Intelligent routing (Network-First for APIs, Cache-First/Stale-While-Revalidate for Assets)
 self.addEventListener('fetch', (event) => {
   const req = event.request;
@@ -67,46 +90,63 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. API requests: Network-First (strict live data from SQLite)
+  // 3. API requests: Network-First (never cache live telemetry or 5xx/HTML errors)
   if (url.pathname.startsWith('/api/')) {
+    const isLiveTelemetry = url.pathname === '/api/health' || url.pathname === '/api/server-time';
     event.respondWith(
-      fetch(req)
-        .then((networkRes) => {
-          // If successful GET API, keep a background clone for offline resilience
-          if (networkRes && networkRes.status === 200) {
-            const resClone = networkRes.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, resClone)).catch(() => {});
+      (async () => {
+        try {
+          const networkRes = await fetchWithTimeout(
+            req,
+            isLiveTelemetry ? 5000 : 12000,
+            isLiveTelemetry ? { cache: 'no-store' } : {}
+          );
+          if (networkRes && networkRes.status < 500) {
+            const contentType = (networkRes.headers.get('content-type') || '').toLowerCase();
+            if (!isLiveTelemetry && networkRes.status === 200 && contentType.includes('application/json')) {
+              const resClone = networkRes.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(req, resClone)).catch(() => {});
+            }
+            return networkRes;
           }
-          return networkRes;
-        })
-        .catch(async () => {
+        } catch (err) {
+          // Network failure or timeout: fall through to offline/cache fallback
+        }
+
+        if (!isLiveTelemetry) {
           const cached = await caches.match(req);
           if (cached) return cached;
-          return new Response(
-            JSON.stringify({ offline: true, error: 'Koneksi internet terputus (Mode Offline)' }),
-            { headers: { 'Content-Type': 'application/json' } }
-          );
-        })
+          if (url.pathname === '/api/auth/me') {
+            return offlineJsonResponse(200);
+          }
+        }
+        return offlineJsonResponse(503);
+      })()
     );
     return;
   }
 
-  // 4. HTML Navigation Requests (App Shell): Network-First with fallback to index.html
+  // 4. HTML Navigation Requests (App Shell): Network-First with timeout & fallback to cached index.html
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req, { cache: 'no-store' })
-        .then((networkRes) => {
-          const resClone = networkRes.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('/', resClone)).catch(() => {});
-          return networkRes;
-        })
-        .catch(async () => {
-          const cachedIndex = await caches.match('/index.html') || await caches.match('/');
-          if (cachedIndex) return cachedIndex;
-          return new Response('Mode Offline - DMJ HRIS', {
-            headers: { 'Content-Type': 'text/html' }
-          });
-        })
+      (async () => {
+        try {
+          const networkRes = await fetchWithTimeout(req, 5000, { cache: 'no-store' });
+          const contentType = (networkRes.headers.get('content-type') || '').toLowerCase();
+          if (networkRes && networkRes.ok && contentType.includes('text/html')) {
+            const resClone = networkRes.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/', resClone)).catch(() => {});
+            return networkRes;
+          }
+        } catch (err) {
+          // Network failure or timeout: fall through to cached App Shell
+        }
+        const cachedIndex = await caches.match('/index.html') || await caches.match('/');
+        if (cachedIndex) return cachedIndex;
+        return new Response('Mode Offline - DMJ HRIS', {
+          headers: { 'Content-Type': 'text/html; charset=utf-8' }
+        });
+      })()
     );
     return;
   }
@@ -116,7 +156,7 @@ self.addEventListener('fetch', (event) => {
     caches.match(req).then((cachedResponse) => {
       const fetchPromise = fetch(req)
         .then((networkRes) => {
-          if (networkRes && networkRes.status === 200) {
+          if (networkRes && networkRes.ok && networkRes.status === 200) {
             const resClone = networkRes.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(req, resClone)).catch(() => {});
           }
