@@ -207,6 +207,108 @@ function isProjectManagerForEmployee(user, targetEmployeeId) {
   return false;
 }
 
+function getUserAllowedProjectIds(user) {
+  const allowed = new Set();
+  if (!user) return allowed;
+
+  const addProj = (val) => {
+    if (typeof val === 'string' && val.trim()) allowed.add(val.trim());
+  };
+
+  addProj(user.assignedProjectId);
+  if (Array.isArray(user.assignedProjectIds)) user.assignedProjectIds.forEach(addProj);
+  addProj(user.employee?.assignedProjectId);
+  if (Array.isArray(user.employee?.assignedProjectIds)) user.employee.assignedProjectIds.forEach(addProj);
+
+  const userEmpId = String(user.employeeId || user.id || '').trim();
+  const userId = String(user.id || '').trim();
+  const userName = (user.employee?.name || user.name || user.username || '').toLowerCase().trim();
+
+  try {
+    const db = getDatabase();
+    if (userEmpId || userId) {
+      const empRow = db.prepare('SELECT assignedProjectId, data_json FROM employees WHERE id = ? OR id = ? LIMIT 1;').get(userEmpId, userId);
+      if (empRow) {
+        addProj(empRow.assignedProjectId);
+        try {
+          const empData = JSON.parse(empRow.data_json);
+          addProj(empData?.assignedProjectId);
+          if (Array.isArray(empData?.assignedProjectIds)) empData.assignedProjectIds.forEach(addProj);
+        } catch { /* ignore */ }
+      }
+    }
+
+    const projRows = db.prepare('SELECT id, code, data_json FROM projects;').all();
+    for (const r of projRows) {
+      let p = null;
+      try { p = JSON.parse(r.data_json); } catch { /* ignore */ }
+      const pid = String(p?.id || r.id || '').trim();
+      const pcode = String(p?.code || r.code || '').trim();
+
+      const alreadyAssigned = (pid && allowed.has(pid)) || (pcode && allowed.has(pcode));
+      const isPm = Boolean(
+        p && (
+          (p.projectManagerId && (p.projectManagerId === userEmpId || p.projectManagerId === userId)) ||
+          (p.projectManagerName && userName && p.projectManagerName.toLowerCase().trim() === userName)
+        )
+      );
+      const isPAdmin = Boolean(
+        p && (
+          (Array.isArray(p.projectAdminIds) && (p.projectAdminIds.includes(userEmpId) || p.projectAdminIds.includes(userId))) ||
+          (Array.isArray(p.projectAdminNames) && userName && p.projectAdminNames.some(n => String(n).toLowerCase().trim() === userName))
+        )
+      );
+      const isInAssignedList = Boolean(
+        p && Array.isArray(p.assignedEmployeeIds) && (p.assignedEmployeeIds.includes(userEmpId) || p.assignedEmployeeIds.includes(userId))
+      );
+
+      if (alreadyAssigned || isPm || isPAdmin || isInAssignedList) {
+        addProj(pid);
+        addProj(pcode);
+      }
+    }
+  } catch { /* ignore */ }
+
+  return allowed;
+}
+
+function resolveAuthorizedCasualProjectId(user, requestedProjectId, forbiddenMessage) {
+  if (isPrivilegedRole(user, ['admin', 'superuser', 'hr', 'finance'])) {
+    return { allowed: true, projectId: requestedProjectId || null };
+  }
+  const allowedProjects = getUserAllowedProjectIds(user);
+  const trimmedReq = typeof requestedProjectId === 'string' ? requestedProjectId.trim() : '';
+  if (trimmedReq) {
+    if (!allowedProjects.has(trimmedReq)) {
+      return { allowed: false, status: 403, error: forbiddenMessage };
+    }
+    return { allowed: true, projectId: trimmedReq };
+  }
+  const fallbackProj = user.employee?.assignedProjectId || user.assignedProjectId || Array.from(allowedProjects)[0];
+  if (fallbackProj) {
+    return { allowed: true, projectId: String(fallbackProj).trim() };
+  }
+  return { allowed: false, status: 403, error: 'Forbidden: Akun Anda belum ditugaskan ke proyek mana pun' };
+}
+
+const SERVER_OWNED_ATTENDANCE_FIELDS = [
+  'isHrCorrection', 'isHrCorrected', 'hrCorrectedBy', 'hrCorrectedAt', 'hrCorrectionNotes',
+  'isFlexibleSchedule', 'isOfflineSync', 'offlineSyncValidated', 'offlineSyncRejected',
+  'offlineSyncedAt', 'offlineSyncDelayMinutes', 'offlineCapturedDate', 'offlineCapturedTime',
+  'offlineSyncNeedsReview', 'serverVerifiedDate', 'serverVerifiedTime', 'serverTimeMs',
+  'approvalStatus', 'approvedBy', 'approvalDate', 'approvalNote', 'deductionWaived',
+  'isLateDeductionWaived', 'isEarlyCheckOutApproved',
+  'isLate', 'lateMinutes', '_authToken', 'token',
+  '_lastCheckinSubmitMs', '_lastCheckoutSubmitMs', '_lastCheckinQueueId', '_lastCheckoutQueueId'
+];
+
+function stripServerOwnedAttendanceFields(body) {
+  if (!body || typeof body !== 'object') return;
+  for (const key of SERVER_OWNED_ATTENDANCE_FIELDS) {
+    delete body[key];
+  }
+}
+
 function canAccessRecordMedia(user, table, id) {
   if (!user || !id) return { allowed: false, status: 403 };
   if (isPrivilegedRole(user, ['admin', 'superuser', 'hr', 'finance'])) {
@@ -1432,18 +1534,7 @@ const server = http.createServer(async (req, res) => {
               : (typeof body.checkOutTime === 'string' && !body.checkInTime ? 'CHECK_OUT' : 'CHECK_IN'));
 
           // Unconditionally strip server-owned / privileged fields from untrusted client body
-          const serverOwnedFields = [
-            'isHrCorrection', 'isHrCorrected', 'hrCorrectedBy', 'hrCorrectedAt', 'hrCorrectionNotes',
-            'isFlexibleSchedule', 'isOfflineSync', 'offlineSyncValidated', 'offlineSyncRejected',
-            'offlineSyncedAt', 'offlineSyncDelayMinutes', 'offlineCapturedDate', 'offlineCapturedTime',
-            'offlineSyncNeedsReview', 'serverVerifiedDate', 'serverVerifiedTime', 'serverTimeMs',
-            'approvalStatus', 'approvedBy', 'approvalDate', 'approvalNote', 'deductionWaived',
-            'isLateDeductionWaived', 'isEarlyCheckOutApproved',
-            '_lastCheckinSubmitMs', '_lastCheckoutSubmitMs', '_lastCheckinQueueId', '_lastCheckoutQueueId'
-          ];
-          for (const key of serverOwnedFields) {
-            delete body[key];
-          }
+          stripServerOwnedAttendanceFields(body);
 
           const getPrevDateStr = (ymd) => {
             const [y, m, d] = String(ymd).split('-').map(Number);
@@ -1629,13 +1720,20 @@ const server = http.createServer(async (req, res) => {
           }
 
           // Enforce server-issued biometric proofToken bound to target employee
-          const proofCheck = verifyBiometricProof(body?.proofToken);
-          if (!proofCheck.valid || String(proofCheck.payload?.employeeId || '') !== String(targetEmp.id)) {
+          const proofPayload = verifyBiometricProof(body?.proofToken, [targetEmp.id, targetEmp.nik]);
+          if (!proofPayload) {
             return sendJson(401, {
               success: false,
               error: 'Unauthorized: Bukti verifikasi biometrik server (proofToken) tidak valid atau kedaluwarsa'
             });
           }
+
+          const requestedPublicType = body.attendanceType === 'CHECK_OUT'
+            ? 'CHECK_OUT'
+            : (body.attendanceType === 'CHECK_IN'
+              ? 'CHECK_IN'
+              : (typeof body.checkOutTime === 'string' && !body.checkInTime ? 'CHECK_OUT' : 'CHECK_IN'));
+          stripServerOwnedAttendanceFields(body);
 
           const serverNow = new Date();
           const serverWibTime = serverNow.toLocaleTimeString('id-ID', {
@@ -1654,8 +1752,8 @@ const server = http.createServer(async (req, res) => {
           body.serverVerifiedTime = serverWibTime;
           body.serverVerifiedDate = serverDate;
           body.serverTimeMs = serverNow.getTime();
-          if (body.checkInTime || body.attendanceType === 'CHECK_IN') body.checkInTime = serverWibTime;
-          if (body.checkOutTime || body.attendanceType === 'CHECK_OUT') body.checkOutTime = serverWibTime;
+          if (requestedPublicType === 'CHECK_IN') body.checkInTime = serverWibTime;
+          if (requestedPublicType === 'CHECK_OUT') body.checkOutTime = serverWibTime;
 
           body.ipAddress = clientIp;
           body.skipAuditLog = true;
@@ -2056,6 +2154,8 @@ const server = http.createServer(async (req, res) => {
           return sendJson(403, { success: false, error: 'Forbidden: Anda hanya berwenang memperbarui profil akun Anda sendiri' });
         }
         const rawPayload = !isPrivileged ? { ...body, id: userEmpId, employeeId: userEmpId } : { ...body };
+        delete rawPayload._authToken;
+        delete rawPayload.token;
         if (!canAccessCompensationServer(user)) {
           delete rawPayload.bankAccount;
         }
@@ -2088,6 +2188,8 @@ const server = http.createServer(async (req, res) => {
         const clientIp = getClientIp(req);
         const authUserCtx = { ...user, id: userEmpId || user.id, clientIp };
         const sanitizedBody = { ...body };
+        delete sanitizedBody._authToken;
+        delete sanitizedBody.token;
         if (!canAccessCompensationServer(user)) {
           delete sanitizedBody.baseSalary;
           delete sanitizedBody.fixedAllowance;
@@ -2100,7 +2202,7 @@ const server = http.createServer(async (req, res) => {
         if (!result || result.success === false) {
           return sendJson(400, result || { success: false, error: 'Gagal menyimpan data karyawan' });
         }
-        broadcastRealtimeEvent('EMPLOYEE_SAVED', result.employee || body);
+        broadcastRealtimeEvent('EMPLOYEE_SAVED', result.employee || sanitizedBody);
         return sendJson(200, result);
       }
 
@@ -2276,15 +2378,15 @@ const server = http.createServer(async (req, res) => {
           return sendJson(401, { success: false, error: 'Unauthorized' });
         }
         const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-        let projectId = urlObj.searchParams.get('projectId');
-
-        // PM SCOPING: Fallback to assigned project only if no projectId requested
-        if (!projectId && user.systemRole === 'staff') {
-          const userProj = user.employee?.assignedProjectId || user.assignedProjectId;
-          if (userProj) {
-            projectId = userProj;
-          }
+        const scopeCheck = resolveAuthorizedCasualProjectId(
+          user,
+          urlObj.searchParams.get('projectId'),
+          'Forbidden: Anda tidak memiliki akses ke daftar pekerja proyek ini'
+        );
+        if (!scopeCheck.allowed) {
+          return sendJson(scopeCheck.status, { success: false, error: scopeCheck.error });
         }
+        const projectId = scopeCheck.projectId;
 
         const workers = getCasualWorkers(projectId);
         return sendJson(200, { success: true, workers, count: workers.length, projectId });
@@ -2298,13 +2400,15 @@ const server = http.createServer(async (req, res) => {
         }
         const body = await readBody();
 
-        // PM Scoping: Fallback to assigned project only if body.projectId was not explicitly supplied
-        if (!body.projectId && user && user.systemRole === 'staff') {
-          const userProj = user.employee?.assignedProjectId || user.assignedProjectId;
-          if (userProj) {
-            body.projectId = userProj;
-          }
+        const scopeCheck = resolveAuthorizedCasualProjectId(
+          user,
+          body.projectId,
+          'Forbidden: Anda tidak berwenang mendaftarkan tukang untuk proyek ini'
+        );
+        if (!scopeCheck.allowed) {
+          return sendJson(scopeCheck.status, { success: false, error: scopeCheck.error });
         }
+        body.projectId = scopeCheck.projectId;
 
         if (!body.name || !body.projectId) {
           return sendJson(400, { success: false, error: 'Nama tukang dan projectId wajib diisi' });
@@ -2327,19 +2431,19 @@ const server = http.createServer(async (req, res) => {
           return sendJson(401, { success: false, error: 'Unauthorized' });
         }
         const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-        let projectId = urlObj.searchParams.get('projectId');
+        const scopeCheck = resolveAuthorizedCasualProjectId(
+          user,
+          urlObj.searchParams.get('projectId'),
+          'Forbidden: Anda tidak memiliki akses ke riwayat presensi proyek ini'
+        );
+        if (!scopeCheck.allowed) {
+          return sendJson(scopeCheck.status, { success: false, error: scopeCheck.error });
+        }
+        const projectId = scopeCheck.projectId;
         const date = urlObj.searchParams.get('date');
         const startDate = urlObj.searchParams.get('startDate');
         const endDate = urlObj.searchParams.get('endDate');
         const limit = urlObj.searchParams.get('limit') || 200;
-
-        // PM SCOPING: Fallback to assigned project only if no projectId requested
-        if (!projectId && user.systemRole === 'staff') {
-          const userProj = user.employee?.assignedProjectId || user.assignedProjectId;
-          if (userProj) {
-            projectId = userProj;
-          }
-        }
 
         const attendances = getCasualAttendances({ projectId, date, startDate, endDate, limit });
         return sendJson(200, { success: true, attendances, count: attendances.length, projectId });
@@ -2353,13 +2457,15 @@ const server = http.createServer(async (req, res) => {
         }
         const body = await readBody();
 
-        // PM Scoping: Fallback to assigned project only if body.projectId was not explicitly supplied
-        if (!body.projectId && user && user.systemRole === 'staff') {
-          const userProj = user.employee?.assignedProjectId || user.assignedProjectId;
-          if (userProj) {
-            body.projectId = userProj;
-          }
+        const scopeCheck = resolveAuthorizedCasualProjectId(
+          user,
+          body.projectId,
+          'Forbidden: Anda tidak berwenang mencatat presensi tukang untuk proyek ini'
+        );
+        if (!scopeCheck.allowed) {
+          return sendJson(scopeCheck.status, { success: false, error: scopeCheck.error });
         }
+        body.projectId = scopeCheck.projectId;
 
         if (!body.workerName || !body.projectId || !body.photoUrl) {
           return sendJson(400, { success: false, error: 'workerName, projectId, dan photoUrl wajib disertakan' });
@@ -2393,7 +2499,8 @@ const server = http.createServer(async (req, res) => {
       if ((cleanUrl.match(/^\/api\/casual-attendances\/([^\/]+)$/) && method === 'DELETE') || (cleanUrl === '/api/casual-attendances/delete' && method === 'POST')) {
         const token = getAuthToken();
         const user = token ? getCurrentUserFromToken(token) : null;
-        if (!user || !['admin', 'superuser', 'hr', 'pm', 'lead', 'staff'].includes(user.systemRole)) {
+        const isPrivileged = isPrivilegedRole(user, ['admin', 'superuser', 'hr', 'finance']);
+        if (!user || (!isPrivileged && !['pm', 'lead', 'staff'].includes(user.systemRole))) {
           return sendJson(403, { success: false, error: 'Forbidden: Sesi autentikasi PM / Admin diperlukan' });
         }
         let id = null;
@@ -2405,6 +2512,15 @@ const server = http.createServer(async (req, res) => {
           id = match ? safeDecodeURIComponent(match[1]) : null;
         }
         if (!id) return sendJson(400, { success: false, error: 'ID presensi tukang tidak valid' });
+        if (!isPrivileged) {
+          const existingRow = getDatabase().prepare('SELECT projectId FROM casual_worker_attendances WHERE id = ? LIMIT 1;').get(id);
+          if (existingRow) {
+            const allowedProjects = getUserAllowedProjectIds(user);
+            if (!existingRow.projectId || !allowedProjects.has(String(existingRow.projectId).trim())) {
+              return sendJson(403, { success: false, error: 'Forbidden: Anda tidak berwenang menghapus presensi tukang proyek ini' });
+            }
+          }
+        }
         deleteCasualAttendance(id, user);
         broadcastRealtimeEvent('CASUAL_ATTENDANCE_DELETED', { id });
         return sendJson(200, { success: true, message: 'Presensi tukang berhasil dihapus' });

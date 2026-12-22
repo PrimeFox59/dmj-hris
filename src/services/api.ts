@@ -420,18 +420,16 @@ export const api = {
     ptkpStatus?: string;
     npwpNumber?: string;
   }): Promise<{ success: boolean; message?: string; employee: Employee }> {
-    const token = api.getAuthToken();
-    const payload = token ? { ...profileData, _authToken: token } : profileData;
     let res = await fetchWithRetry('/api/user/profile', {
       method: 'POST',
       headers: api.getAuthHeaders(),
-      body: JSON.stringify(payload)
+      body: JSON.stringify(profileData)
     });
     if (!res.ok && res.status === 404) {
       res = await fetchWithRetry('/api/profile', {
         method: 'POST',
         headers: api.getAuthHeaders(),
-        body: JSON.stringify(payload)
+        body: JSON.stringify(profileData)
       });
     }
     if (!res.ok) {
@@ -443,12 +441,10 @@ export const api = {
 
   // 5. Save/Update Employee in SQLite
   async saveEmployee(emp: Employee): Promise<{ success: boolean; employee: Employee }> {
-    const token = api.getAuthToken();
-    const payload = token ? { ...emp, _authToken: token } : emp;
     const res = await fetchWithRetry('/api/employee', {
       method: 'POST',
       headers: api.getAuthHeaders(),
-      body: JSON.stringify(payload)
+      body: JSON.stringify(emp)
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => null);

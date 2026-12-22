@@ -2691,7 +2691,27 @@ export function updateApproval(id, status, reviewNote, reviewedBy = 'Direksi / H
     attRecord.checkOutTime = checkOut;
     attRecord.status = attStatus;
     attRecord.isLate = attStatus === 'LATE';
-    attRecord.lateMinutes = attStatus === 'LATE' ? (item.lateMinutes || 15) : 0;
+    if (attStatus === 'LATE') {
+      const explicitLate = Number(item.lateMinutes);
+      if (Number.isFinite(explicitLate) && explicitLate > 0) {
+        attRecord.lateMinutes = explicitLate;
+      } else if (checkIn) {
+        const sched = getEmployeeProjectSchedule(item.employeeId);
+        if (sched.isFlexible) {
+          attRecord.lateMinutes = 0;
+        } else {
+          const [inH, inM] = String(checkIn).replace(/\./g, ':').split(':').map(Number);
+          const [cutH, cutM] = String(sched.cutoffTime || '08:15').replace(/\./g, ':').split(':').map(Number);
+          attRecord.lateMinutes = (Number.isFinite(inH) && Number.isFinite(inM) && Number.isFinite(cutH) && Number.isFinite(cutM))
+            ? Math.max(0, (inH * 60 + inM) - (cutH * 60 + cutM))
+            : 0;
+        }
+      } else {
+        attRecord.lateMinutes = 0;
+      }
+    } else {
+      attRecord.lateMinutes = 0;
+    }
     attRecord.approvalStatus = 'APPROVED';
     attRecord.approvedBy = reviewedBy;
     attRecord.approvalDate = now;
@@ -3169,8 +3189,8 @@ export function getEmployeeProjectSchedule(employeeOrId, fallbackRules = null) {
       };
     }
 
-    const checkIn = customSched.checkInTime || '08:00'; // e.g. "08:00"
-    const checkOut = customSched.checkOutTime || '17:00';
+    const checkIn = String(customSched.checkInTime || '08:00').replace(/\./g, ':'); // e.g. "08:00"
+    const checkOut = String(customSched.checkOutTime || '17:00').replace(/\./g, ':');
     const grace = typeof customSched.lateGraceMinutes === 'number' ? customSched.lateGraceMinutes : 15;
     
     // Calculate cutoffTime = checkIn + grace minutes
@@ -3357,6 +3377,10 @@ export function saveEmployee(emp, operatorUser = null) {
   // Kebijakan Masa Kerja: karyawan dengan masa kerja < 1 tahun otomatis mendapat jatah cuti tahunan 0
   emp.leaveQuota = resolveEffectiveLeaveQuota(emp);
 
+  // Defensively strip transient auth tokens before persisting into data_json
+  delete emp._authToken;
+  delete emp.token;
+
   db.prepare(`
     INSERT OR REPLACE INTO employees (
       id, nik, name, email, phone, role, department, position,
@@ -3530,6 +3554,10 @@ export function updateUserProfile(profileData, operatorUser = null) {
   // Preserve ID and NIK
   emp.id = existingRow.id;
   emp.nik = existingRow.nik;
+
+  // Defensively strip transient auth tokens before persisting into data_json
+  delete emp._authToken;
+  delete emp.token;
 
   // Update employees table
   db.prepare(`

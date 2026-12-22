@@ -161,11 +161,8 @@ function formatWorkDuration(checkInTime?: string, checkOutTime?: string): string
 // Helper tanggal H-1 (YYYY-MM-DD) & pencarian sesi terbuka terbaru sebelum refDateStr
 function getPreviousDateStr(isoDate: string): string {
   const [y, m, d] = isoDate.split('-').map(Number);
-  const prev = new Date(y, m - 1, d - 1);
-  const yyyy = prev.getFullYear();
-  const mm = String(prev.getMonth() + 1).padStart(2, '0');
-  const dd = String(prev.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
+  if (!y || !m || !d) return isoDate;
+  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
 }
 
 function findLatestOpenPreviousSession(
@@ -325,7 +322,7 @@ export const PresensiCameraTab: React.FC<PresensiCameraTabProps> = ({
   const [isAttendanceModalOpen, setIsAttendanceModalOpen] = useState(false);
   const [mode, setMode] = useState<AttendanceMode>('WFO');
   const [attendanceAction, setAttendanceAction] = useState<'CHECK_IN' | 'CHECK_OUT'>(() => {
-    return new Date().getHours() >= 12 ? 'CHECK_OUT' : 'CHECK_IN';
+    return rtcService.getWibTimeParts().hours >= 12 ? 'CHECK_OUT' : 'CHECK_IN';
   });
 
   const [destination, setDestination] = useState('PT Vale Indonesia, Sorowako Mill Site');

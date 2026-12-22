@@ -54,6 +54,7 @@ import {
 import { api } from './services/api';
 import { rtcService } from './services/rtcService';
 import { flushOfflineQueue, getOfflineQueue } from './services/offlineAttendanceQueue';
+import { getEmployeeProjectSchedule } from './utils/scheduleHelper';
 
 export function App() {
   // Public Kiosk Portal Mode (Tanpa Login)
@@ -1514,12 +1515,25 @@ export function App() {
             const corrDate = item.startDate;
             const reviewerName = `${currentUser.name} (${currentUser.role})`;
             const scope = item.correctionScope || 'BOTH';
+            const resolveCorrectionLateMinutes = (checkInStr?: string, resolvedStatus?: AttendanceStatus): number => {
+              if (resolvedStatus !== 'LATE') return 0;
+              const explicitLate = Number(item.lateMinutes);
+              if (Number.isFinite(explicitLate) && explicitLate > 0) return explicitLate;
+              if (!checkInStr) return 0;
+              const targetEmp = employees.find(e => e.id === item.employeeId) || ({ id: item.employeeId, assignedProjectId: item.projectId } as Employee);
+              const sched = getEmployeeProjectSchedule(targetEmp, projects, salaryRules?.cutoffTime || '08:15');
+              if (sched.isFlexible) return 0;
+              const [inH, inM] = checkInStr.replace(/\./g, ':').split(':').map(Number);
+              const [cutH, cutM] = (sched.cutoffTime || salaryRules?.cutoffTime || '08:15').replace(/\./g, ':').split(':').map(Number);
+              if (Number.isFinite(inH) && Number.isFinite(inM) && Number.isFinite(cutH) && Number.isFinite(cutM)) {
+                return Math.max(0, (inH * 60 + inM) - (cutH * 60 + cutM));
+              }
+              return 0;
+            };
             setAttendances(attList => {
               const existingIdx = attList.findIndex(a => a.employeeId === item.employeeId && a.date === corrDate);
               const targetStatus: AttendanceStatus = (item.targetStatus as AttendanceStatus) || 'ON_TIME';
               const targetMode: AttendanceMode = item.targetStatus === 'DINAS_LUAR' ? 'DINAS_LUAR' : 'WFO';
-              const isLate = targetStatus === 'LATE';
-              const targetLateMinutes = isLate ? 30 : 0;
               if (existingIdx >= 0) {
                 const nextList = [...attList];
                 const existing = nextList[existingIdx];
@@ -1530,6 +1544,7 @@ export function App() {
                   ? existing.checkOutTime
                   : (item.targetCheckOutTime || existing.checkOutTime);
                 const resolvedStatus: AttendanceStatus = (!finalCheckIn && targetStatus === 'ON_TIME') ? 'ALPA' : targetStatus;
+                const resolvedLateMinutes = resolveCorrectionLateMinutes(finalCheckIn, resolvedStatus);
 
                 nextList[existingIdx] = {
                   ...nextList[existingIdx],
@@ -1538,7 +1553,7 @@ export function App() {
                   status: resolvedStatus,
                   mode: targetMode,
                   isLate: resolvedStatus === 'LATE',
-                  lateMinutes: resolvedStatus === 'LATE' ? targetLateMinutes : 0,
+                  lateMinutes: resolvedLateMinutes,
                   approvalStatus: 'APPROVED',
                   approvedBy: reviewerName,
                   approvalDate: new Date().toISOString().substring(0, 10),
@@ -1553,6 +1568,7 @@ export function App() {
                 const finalCheckIn = scope === 'CHECK_OUT' ? undefined : (item.targetCheckInTime || undefined);
                 const finalCheckOut = scope === 'CHECK_IN' ? undefined : item.targetCheckOutTime;
                 const resolvedStatus: AttendanceStatus = (!finalCheckIn && targetStatus === 'ON_TIME') ? 'ALPA' : targetStatus;
+                const resolvedLateMinutes = resolveCorrectionLateMinutes(finalCheckIn, resolvedStatus);
                 const newAtt: AttendanceRecord = {
                   id: `ATT-CORR-${item.id}`,
                   employeeId: item.employeeId,
@@ -1575,8 +1591,8 @@ export function App() {
                     distanceMeters: 0
                   },
                   note: `Disetujui koreksi absensi (${scope === 'CHECK_IN' ? 'Masuk' : scope === 'CHECK_OUT' ? 'Pulang' : 'Masuk & Pulang'}) oleh ${reviewerName}`,
-                  isLate,
-                  lateMinutes: targetLateMinutes,
+                  isLate: resolvedStatus === 'LATE',
+                  lateMinutes: resolvedLateMinutes,
                   approvalStatus: 'APPROVED',
                   approvedBy: reviewerName,
                   approvalDate: new Date().toISOString().substring(0, 10),
