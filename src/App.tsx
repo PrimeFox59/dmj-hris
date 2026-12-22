@@ -1524,20 +1524,21 @@ export function App() {
                 const nextList = [...attList];
                 const existing = nextList[existingIdx];
                 const finalCheckIn = scope === 'CHECK_OUT'
-                  ? (existing.checkInTime || '08:00:00')
-                  : (item.targetCheckInTime || existing.checkInTime || '08:00:00');
+                  ? (existing.checkInTime || undefined)
+                  : (item.targetCheckInTime || existing.checkInTime || undefined);
                 const finalCheckOut = scope === 'CHECK_IN'
                   ? existing.checkOutTime
                   : (item.targetCheckOutTime || existing.checkOutTime);
+                const resolvedStatus: AttendanceStatus = (!finalCheckIn && targetStatus === 'ON_TIME') ? 'ALPA' : targetStatus;
 
                 nextList[existingIdx] = {
                   ...nextList[existingIdx],
                   checkInTime: finalCheckIn,
                   checkOutTime: finalCheckOut,
-                  status: targetStatus,
+                  status: resolvedStatus,
                   mode: targetMode,
-                  isLate,
-                  lateMinutes: targetLateMinutes,
+                  isLate: resolvedStatus === 'LATE',
+                  lateMinutes: resolvedStatus === 'LATE' ? targetLateMinutes : 0,
                   approvalStatus: 'APPROVED',
                   approvedBy: reviewerName,
                   approvalDate: new Date().toISOString().substring(0, 10),
@@ -1549,8 +1550,9 @@ export function App() {
                 };
                 return nextList;
               } else {
-                const finalCheckIn = scope === 'CHECK_OUT' ? '08:00:00' : (item.targetCheckInTime || '08:00:00');
+                const finalCheckIn = scope === 'CHECK_OUT' ? undefined : (item.targetCheckInTime || undefined);
                 const finalCheckOut = scope === 'CHECK_IN' ? undefined : item.targetCheckOutTime;
+                const resolvedStatus: AttendanceStatus = (!finalCheckIn && targetStatus === 'ON_TIME') ? 'ALPA' : targetStatus;
                 const newAtt: AttendanceRecord = {
                   id: `ATT-CORR-${item.id}`,
                   employeeId: item.employeeId,
@@ -1562,7 +1564,7 @@ export function App() {
                   checkInTime: finalCheckIn,
                   checkOutTime: finalCheckOut,
                   mode: targetMode,
-                  status: targetStatus,
+                  status: resolvedStatus,
                   photoUrl: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150',
                   location: {
                     lat: -6.2088,

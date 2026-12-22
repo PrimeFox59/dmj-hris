@@ -1144,9 +1144,13 @@ export const HrRoomTab: React.FC<HrRoomTabProps> = ({
 
       const noteInfo = extractUserAttendanceNote(item);
       const isLate = item.isLate || (item.lateMinutes && item.lateMinutes > 0);
+      const isMissingCheckIn = !item.checkInTime;
+      const isAlpa = item.status === 'ALPA' || (isMissingCheckIn && item.mode !== 'DINAS_LUAR');
       const duration = formatWorkDuration(item.checkInTime, item.checkOutTime);
       const workHourText = duration || (item.checkInTime && !item.checkOutTime ? 'Sedang Kerja' : '-');
-      const statusText = isLate
+      const statusText = isAlpa
+        ? 'Alpa (Tanpa Absen Masuk)'
+        : isLate
         ? `Terlambat (${item.lateMinutes || 0}m)`
         : item.mode === 'DINAS_LUAR'
         ? 'Hadir (Dinas Luar)'

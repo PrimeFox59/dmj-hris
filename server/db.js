@@ -2702,7 +2702,7 @@ export function updateApproval(id, status, reviewNote, reviewedBy = 'Direksi / H
     }
 
     const scope = item.correctionScope || 'BOTH';
-    let checkIn = attRecord.checkInTime || '08:00:00';
+    let checkIn = attRecord.checkInTime || null;
     if (scope !== 'CHECK_OUT' && item.targetCheckInTime) {
       checkIn = item.targetCheckInTime.replace(/\./g, ':');
     }
@@ -2710,7 +2710,8 @@ export function updateApproval(id, status, reviewNote, reviewedBy = 'Direksi / H
     if (scope !== 'CHECK_IN' && item.targetCheckOutTime) {
       checkOut = item.targetCheckOutTime.replace(/\./g, ':');
     }
-    const attStatus = item.targetStatus || attRecord.status || 'ON_TIME';
+    const rawStatus = item.targetStatus || attRecord.status || 'ON_TIME';
+    const attStatus = (!checkIn && rawStatus === 'ON_TIME') ? 'ALPA' : rawStatus;
 
     attRecord.id = attId;
     attRecord.checkInTime = checkIn;
@@ -2736,7 +2737,7 @@ export function updateApproval(id, status, reviewNote, reviewedBy = 'Direksi / H
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP);
     `).run(
       attId, item.employeeId, item.employeeName || 'Karyawan', item.employeeNik ?? '', item.department,
-      targetDate, checkIn, checkOut,
+      targetDate, checkIn || '', checkOut,
       attRecord.mode || 'WFO', attStatus, attRecord.photoUrl || null,
       attRecord.isLate ? 1 : 0, attRecord.lateMinutes || 0, attRecord.lateReason || null,
       'APPROVED', JSON.stringify(attRecord)
