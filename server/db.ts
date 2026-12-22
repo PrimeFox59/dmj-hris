@@ -220,29 +220,6 @@ function initializeSchema(db: DatabaseSync) {
       updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
       updated_by TEXT
     );
-
-    CREATE TABLE IF NOT EXISTS reimbursements (
-      id TEXT PRIMARY KEY,
-      employeeId TEXT NOT NULL,
-      employeeName TEXT NOT NULL,
-      employeeNik TEXT NOT NULL,
-      category TEXT NOT NULL,
-      title TEXT NOT NULL,
-      description TEXT,
-      amount REAL NOT NULL,
-      date TEXT NOT NULL,
-      receiptAttachment TEXT,
-      projectId TEXT,
-      projectName TEXT,
-      status TEXT NOT NULL,
-      submittedAt TEXT NOT NULL,
-      reviewedBy TEXT,
-      reviewedAt TEXT,
-      rejectReason TEXT,
-      data_json TEXT NOT NULL,
-      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
-    );
   `);
 
   // 7. Audit Logs Table
@@ -346,10 +323,6 @@ function initializeSchema(db: DatabaseSync) {
 
     -- User Accounts Index
     CREATE INDEX IF NOT EXISTS idx_ua_emp_id ON user_accounts (employee_id);
-
-    -- Reimbursements High-Performance Indexes
-    CREATE INDEX IF NOT EXISTS idx_reimb_emp_date ON reimbursements (employeeId, date DESC);
-    CREATE INDEX IF NOT EXISTS idx_reimb_status ON reimbursements (status, date DESC);
 
     -- Notifications High-Performance Indexes
     CREATE INDEX IF NOT EXISTS idx_wan_phone_sent ON wa_notifications (recipient_phone, sent_at DESC);

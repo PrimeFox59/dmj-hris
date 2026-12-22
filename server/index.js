@@ -1096,7 +1096,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       // 0c. Ultra-Fast Enrolled Biometric Gallery Directory (< 80 KB)
-      if ((cleanUrl === '/api/biometric/gallery' || cleanUrl === '/api/auth/biometric/gallery') && method === 'GET') {
+      if (cleanUrl === '/api/biometric/gallery' && method === 'GET') {
         const gallery = getEnrolledBiometricGallery();
         return sendJson(200, {
           success: true,
@@ -1163,7 +1163,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(200, { success: true, accounts: listUserAccounts() });
       }
 
-      if ((cleanUrl === '/api/auth/reset-employee-password' || cleanUrl.match(/^\/api\/employees\/([^\/]+)\/reset-password$/)) && method === 'POST') {
+      if (cleanUrl.match(/^\/api\/employees\/([^\/]+)\/reset-password$/) && method === 'POST') {
         const token = getAuthToken();
         const user = getCurrentUserFromToken(token);
         if (!user || (user.systemRole !== 'admin' && user.systemRole !== 'superuser')) {
@@ -1171,7 +1171,7 @@ const server = http.createServer(async (req, res) => {
         }
         const body = await readBody();
         const match = cleanUrl.match(/^\/api\/employees\/([^\/]+)\/reset-password$/);
-        const employeeId = match ? safeDecodeURIComponent(match[1]) : body.employeeId;
+        const employeeId = match ? safeDecodeURIComponent(match[1]) : null;
         if (!employeeId) {
           return sendJson(400, { success: false, error: 'Bad Request: ID karyawan tidak valid' });
         }
@@ -2826,52 +2826,6 @@ const server = http.createServer(async (req, res) => {
           rows = getProjectsForExport();
         }
         return sendJson(200, { success: true, table, count: rows.length, rows });
-      }
-
-      // 12f. Direct Server-Side Excel File Generation (.xlsx stream)
-      if (cleanUrl === '/api/database/export-excel' && method === 'POST') {
-        const token = getAuthToken();
-        const user = token ? getCurrentUserFromToken(token) : null;
-        if (!user || (user.systemRole !== 'superuser' && user.systemRole !== 'admin' && user.systemRole !== 'hr' && user.systemRole !== 'finance')) {
-          return sendJson(403, { success: false, error: 'Forbidden: Hak akses tidak mencukupi' });
-        }
-        const body = await readBody();
-        const table = body.table || 'attendances';
-        const wb = XLSX.utils.book_new();
-
-        if (table === 'attendances' || table === 'all') {
-          const attRows = getAttendancesForExport(body);
-          const cleanAtt = attRows.map(r => {
-            const { id, date, loginId, employeeId, nik, name, department, projectCode, projectName, checkInTime, checkOutTime, mode, status, approvalStatus, lateMinutes, note, ...displayOnly } = r;
-            return displayOnly;
-          });
-          const wsAtt = XLSX.utils.json_to_sheet(cleanAtt.length > 0 ? cleanAtt : [{ 'Keterangan': 'Tidak ada data presensi pada rentang tanggal yang dipilih' }]);
-          XLSX.utils.book_append_sheet(wb, wsAtt, 'Log Presensi');
-        }
-
-        if (table === 'employees' || table === 'all') {
-          const empRows = getEmployeesForExport(user, body);
-          const wsEmp = XLSX.utils.json_to_sheet(empRows);
-          XLSX.utils.book_append_sheet(wb, wsEmp, 'Master Karyawan');
-        }
-
-        if (table === 'projects' || table === 'all') {
-          const projRows = getProjectsForExport();
-          const wsProj = XLSX.utils.json_to_sheet(projRows);
-          XLSX.utils.book_append_sheet(wb, wsProj, 'Master Proyek');
-        }
-
-        const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
-        const nowStr = new Date().toISOString().slice(0, 10);
-        const filename = `DMJ_HRIS_${table.toUpperCase()}_${nowStr}.xlsx`;
-
-        res.writeHead(200, {
-          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          'Content-Disposition': `attachment; filename="${filename}"`,
-          'Content-Length': buffer.length,
-          'Cache-Control': 'no-cache'
-        });
-        return res.end(buffer);
       }
 
       // 12g. Batch Import from Excel (Replace or Add mode)

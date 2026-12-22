@@ -55,12 +55,6 @@ const updateAppStmt = db.prepare(`
   WHERE employeeId = ?;
 `);
 
-const updateReimbStmt = db.prepare(`
-  UPDATE reimbursements 
-  SET employeeNik = ? 
-  WHERE employeeId = ?;
-`);
-
 const upsertUserStmt = db.prepare(`
   INSERT INTO user_accounts (
     id, employee_id, email, username, password_hash, salt, role, system_role, status, created_at, updated_at
@@ -119,7 +113,6 @@ for (let i = 0; i < otherEmployees.length; i++) {
   // 2. Update related tables with official NIK
   updateAttStmt.run(officialNik, emp.id);
   updateAppStmt.run(officialNik, emp.id);
-  updateReimbStmt.run(officialNik, emp.id);
 
   restoredCount++;
 

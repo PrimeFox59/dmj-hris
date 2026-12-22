@@ -33,11 +33,10 @@ const dummyUserIds = ['USR-003', 'USR-004', 'USR-005', 'USR-006'];
 
 console.log('[PURGE] Deleting dummy records across all tables...');
 
-// Delete dummy attendances, approvals, reimbursements
+// Delete dummy attendances and approvals
 for (const id of dummyIds) {
   db.prepare('DELETE FROM attendances WHERE employeeId = ?;').run(id);
   db.prepare('DELETE FROM approvals WHERE employeeId = ?;').run(id);
-  db.prepare('DELETE FROM reimbursements WHERE employeeId = ?;').run(id);
   db.prepare('DELETE FROM employees WHERE id = ?;').run(id);
   db.prepare('DELETE FROM user_accounts WHERE employee_id = ?;').run(id);
 }
@@ -76,12 +75,6 @@ const updateAttStmt = db.prepare(`
 
 const updateAppStmt = db.prepare(`
   UPDATE approvals 
-  SET employeeNik = ? 
-  WHERE employeeId = ?;
-`);
-
-const updateReimbStmt = db.prepare(`
-  UPDATE reimbursements 
   SET employeeNik = ? 
   WHERE employeeId = ?;
 `);
@@ -135,7 +128,6 @@ for (let i = 0; i < realEmployees.length; i++) {
   updateEmpStmt.run(officialNik, updatedJson, emp.id);
   updateAttStmt.run(officialNik, emp.id);
   updateAppStmt.run(officialNik, emp.id);
-  updateReimbStmt.run(officialNik, emp.id);
 
   // User account setup
   const accountId = `USR-${emp.id}`;
@@ -189,9 +181,6 @@ if (fs.existsSync(seedJsonPath)) {
     }
     if (seed.INITIAL_APPROVALS) {
       seed.INITIAL_APPROVALS = seed.INITIAL_APPROVALS.filter(a => !dummyIds.includes(a.employeeId));
-    }
-    if (seed.INITIAL_REIMBURSEMENTS) {
-      seed.INITIAL_REIMBURSEMENTS = seed.INITIAL_REIMBURSEMENTS.filter(r => !dummyIds.includes(r.employeeId));
     }
 
     fs.writeFileSync(seedJsonPath, JSON.stringify(seed, null, 2), 'utf8');
